@@ -134,7 +134,11 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-gatekeeper}
     volumes:
       - mysql_data:/var/lib/mysql
-    command: --max_connections=200
+    # No binary log. Nothing here replicates or does point-in-time recovery, so
+    # the log protects nothing while every write is duplicated into it and kept
+    # for 30 days by MySQL's default. On a write-heavy database that made the log
+    # hundreds of times the size of the data it described.
+    command: --skip-log-bin --max_connections=200
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 5s
