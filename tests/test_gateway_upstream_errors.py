@@ -97,7 +97,7 @@ def _isolate_gateway_state() -> Any:
         module._CacheTs,
         dict(module._SettingCache),
     )
-    module._httpx_client = None
+    module.api_client.reset()
     yield
     module._CacheGroups, module._CacheRoutes, module._CachePages, module._CacheTs = (
         saved[0],
@@ -107,7 +107,7 @@ def _isolate_gateway_state() -> Any:
     )
     module._SettingCache.clear()
     module._SettingCache.update(saved[4])
-    module._httpx_client = None
+    module.api_client.reset()
 
 
 def _serve(client: Any, host: str, upstream: str, port: int, headers: dict[str, str]) -> Any:

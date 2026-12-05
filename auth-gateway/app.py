@@ -20,7 +20,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from shared.client_ip import get_client_ip
 from shared.config import get_config
-from shared.middleware import CacheControlMiddleware, enforce_private_cache_control
+from shared import api_client
+from shared.api_client import (
+    base as _api_base,
+    client as _get_httpx,
+    headers as _api_headers,
+    verify_code_value,
+)
+from shared.middleware import CacheControlMiddleware, RequestIDMiddleware, enforce_private_cache_control
 from shared.csp import apply_security_headers
 from shared.gate import DEFAULT_UNMATCHED_ACTION, find_group_rule, resolve_rule_action
 from shared.geo import get_country
@@ -28,7 +35,13 @@ from shared.models import Code, CustomPage, Route, Rule, RuleGroup
 from shared.pages import pattern_matches
 from shared.rule_defaults import DEFAULT_ACTIVE_READING
 from shared.security import apex_domain as shared_apex_domain
-from shared.security import host_matches, mask_code, verify_custom_password
+from shared.security import (
+    host_matches,
+    mask_code,
+    safe_redirect_target,
+    same_origin,
+    verify_custom_password,
+)
 from shared.settings_spec import (
     GEO_LOOKUP_ENABLED,
     MAINTENANCE_MESSAGE,
@@ -92,47 +105,10 @@ _CacheTs: float = 0.0
 _CacheLock = asyncio.Lock()
 CACHE_TTL = 5.0
 
-_httpx_client: httpx.AsyncClient | None = None
 
 
-def _get_httpx() -> httpx.AsyncClient:
-    """The outbound client, shared for the process.
-
-    `keepalive_expiry` is raised from httpx's 5-second default, and that matters
-    for the same reason the proxy's DNS settings do: the whole per-request cost of
-    reaching another machine is the **connection setup**, not the request. A
-    socket that is still in the pool skips name resolution and TCP entirely
-    (measured: 0.002s against 3.85s cold), so letting the pool empty after five
-    seconds of quiet means a visitor who pauses to read a page pays the setup
-    again on their next click.
-
-    Five minutes covers that pause without holding a connection open for a host
-    that has gone away: `pool_pre_ping`-style validation is not available here, but
-    a dead pooled socket is retried by httpx on connect, and the failure mode is a
-    single slow request rather than an error.
-    """
-    global _httpx_client
-    if _httpx_client is None:
-        _httpx_client = httpx.AsyncClient(
-            follow_redirects=False,
-            timeout=httpx.Timeout(30.0),
-            limits=httpx.Limits(
-                max_connections=64,
-                max_keepalive_connections=32,
-                keepalive_expiry=300.0,
-            ),
-        )
-    return _httpx_client
 
 
-class RequestIDMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
-        rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex
-        request.state.request_id = rid
-        _slog("request", method=request.method, path=request.url.path, host=request.headers.get("X-Forwarded-Host") or request.headers.get("Host"), request_id=rid)
-        resp = await call_next(request)
-        resp.headers["X-Request-ID"] = rid
-        return resp
 
 
 class ProxyFixMiddleware(BaseHTTPMiddleware):
@@ -218,26 +194,8 @@ def _apex_from_host(host: str) -> str:
     return shared_apex_domain(host)
 
 
-def _safe_redirect_target(target: str, apex: str) -> bool:
-    parts = urlsplit(target)
-    if not parts.scheme and not parts.netloc:
-        return target.startswith("/")
-    if parts.scheme in ("http", "https") and parts.netloc:
-        h = parts.netloc.split(":")[0].lower()
-        return h == apex or h.endswith("." + apex)
-    return False
 
 
-def same_origin(request: Request, apex: str | None = None) -> bool:
-    origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
-    if not origin:
-        return False
-    host = urlsplit(origin).hostname or ""
-    host = host.lower()
-    cur_host = (request.headers.get("X-Forwarded-Host") or request.headers.get("Host", "")).split(",")[0].strip().split(":")[0].lower()
-    if apex is None:
-        apex = _apex_from_host(cur_host)
-    return host == cur_host or host == apex or host.endswith("." + apex)
 
 
 def _get_ip(request: Request) -> str:
@@ -296,17 +254,8 @@ def _strip_access_code(uri: str) -> str:
     return urlunsplit(("", "", parts.path, urlencode(qs), parts.fragment))
 
 
-def _api_headers() -> dict[str, str]:
-    cfg = get_config()
-    h: dict[str, str] = {"Content-Type": "application/json"}
-    if cfg.INTERNAL_API_KEY:
-        h["X-Internal-Api-Key"] = cfg.INTERNAL_API_KEY
-    return h
 
 
-def _api_base() -> str:
-    import os
-    return os.environ.get("API_HTTP_ADDR", "http://api:8002")
 
 
 async def _load_caches() -> tuple[list[Route], list[RuleGroup], list[CustomPage]]:
@@ -679,25 +628,6 @@ def _find_route(host: str, path: str, routes: list[Route]) -> Route | None:
     return candidates[0]
 
 
-async def _verify_code_value(code_val: str) -> Code | None:
-    if not code_val:
-        return None
-    try:
-        base = _api_base()
-        client = _get_httpx()
-        resp = await client.post(f"{base}/api/auth/verify-code", json={"code": code_val}, headers=_api_headers(), timeout=2.0)
-        if resp.status_code != 200:
-            return None
-        data = resp.json()
-        c = Code(code=code_val, label=data.get("label"), display_name=data.get("display_name"))
-        c.id = data.get("code_id", 0)  # type: ignore[attr-defined]
-        c.active = True  # type: ignore[attr-defined]
-        return c
-    except Exception:
-        return None
-
-
-_RateLimitCache: dict[str, Any] = {"value": 5, "ts": 0.0}
 
 
 async def _check_access_code_rate_limited(ip: str) -> tuple[bool, int, int]:
@@ -902,17 +832,16 @@ def _check_custom_password_param(request: Request, rule: Rule) -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
     yield
-    global _httpx_client
-    if _httpx_client is not None:
-        try:
-            await _httpx_client.aclose()
-        except Exception:
-            pass
+    try:
+        await api_client.client().aclose()
+    except Exception:
+        pass
+    api_client.reset()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
-    app.add_middleware(RequestIDMiddleware)  # type: ignore[arg-type]
+    app.add_middleware(RequestIDMiddleware, log=_slog)  # type: ignore[arg-type]
     app.add_middleware(CacheControlMiddleware, is_debug=get_config().is_debug)
     app.add_middleware(ProxyFixMiddleware)  # type: ignore[arg-type]
     app.add_middleware(CSPMiddleware)  # type: ignore[arg-type]
@@ -1158,7 +1087,7 @@ def create_app() -> FastAPI:
             if limited:
                 await _log("access_code_rate_limited", status_code=429, attempted_code=access_code)
                 return _private_response(JSONResponse(status_code=429, content={"detail": f"rate limited {cnt}/{lim} per minute"}))
-            cres = await _verify_code_value(access_code)
+            cres = await verify_code_value(access_code)
             if cres:
                 clean = _strip_access_code(uri)
                 if not clean.startswith("/"):
@@ -1295,7 +1224,7 @@ def create_app() -> FastAPI:
             if not ok:
                 await _log("custom_password_required")
                 target = quote(f"https://{host}{full_uri}", safe="")
-                if not _safe_redirect_target(f"https://gatekeeper.{apex}/", apex):
+                if not safe_redirect_target(f"https://gatekeeper.{apex}/", apex):
                     return _private_response(RedirectResponse(url=f"https://gatekeeper.{apex}/login?redirect={target}", status_code=302))
                 return _private_response(RedirectResponse(url=f"https://gatekeeper.{apex}/login?redirect={target}", status_code=302))
         else:
@@ -1316,7 +1245,7 @@ def create_app() -> FastAPI:
                     if limited:
                         await _log("access_code_rate_limited", status_code=429, attempted_code=ac)
                         return _private_response(JSONResponse(status_code=429, content={"detail": f"rate limited {cnt}/{lim} per minute"}))
-                    cres = await _verify_code_value(ac)
+                    cres = await verify_code_value(ac)
                     if cres:
                         clean = _strip_access_code(full_uri)
                         if not clean.startswith("/"):

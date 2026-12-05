@@ -21,7 +21,15 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from shared.client_ip import get_client_ip
 from shared.config import get_config
-from shared.middleware import CacheControlMiddleware
+from shared import api_client
+from shared.api_client import (
+    base as _api_base,
+    client as _get_httpx,
+    headers as _api_headers,
+    verify_code_by_id,
+    verify_code_value,
+)
+from shared.middleware import CacheControlMiddleware, RequestIDMiddleware
 from shared.csp import apply_security_headers
 from shared.geo import DEFAULT_GEO_MODE, GEO_MODES
 from shared.geo import plot_points as plot_geo_points
@@ -30,7 +38,7 @@ from shared.geo import totals as geo_totals
 from shared.models import Code
 from shared.error_pages import render_error_html, wants_html
 from shared.pages import glob_match, sample_from_pattern, split_pattern
-from shared.security import apex_domain as shared_apex, mask_code
+from shared.security import apex_domain as shared_apex, mask_code, safe_redirect_target, same_origin
 from shared.settings_spec import (
     LOG_RETENTION_DAYS,
     MANAGE_FIELDS,
@@ -83,14 +91,8 @@ BASE_DIR = Path(__file__).parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 
-_httpx_client: httpx.AsyncClient | None = None
 
 
-def _get_httpx() -> httpx.AsyncClient:
-    global _httpx_client
-    if _httpx_client is None:
-        _httpx_client = httpx.AsyncClient(timeout=httpx.Timeout(10.0))
-    return _httpx_client
 
 
 def _jwt_secret() -> str:
@@ -114,26 +116,8 @@ def _derive_login_host(redirect_target: str, apex: str) -> str:
     return apex
 
 
-def _safe_redirect_target(target: str, apex: str) -> bool:
-    parts = urlsplit(target)
-    if not parts.scheme and not parts.netloc:
-        return target.startswith("/")
-    if parts.scheme in ("http", "https") and parts.netloc:
-        h = parts.netloc.split(":")[0].lower()
-        return h == apex or h.endswith("." + apex)
-    return False
 
 
-def same_origin(request: Request, apex: str | None = None) -> bool:
-    origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
-    if not origin:
-        return False
-    host = urlsplit(origin).hostname or ""
-    host = host.lower()
-    cur_host = (request.headers.get("X-Forwarded-Host") or request.headers.get("Host", "")).split(",")[0].strip().split(":")[0].lower()
-    if apex is None:
-        apex = shared_apex(cur_host) if cur_host else "projectnova.download"
-    return host == cur_host or host == apex or host.endswith("." + apex)
 
 
 def _get_csrf_token(request: Request) -> str:
@@ -150,48 +134,10 @@ def _verify_csrf(request: Request, form_token: str | None) -> bool:
     return secrets.compare_digest(cookie_token, form_token)
 
 
-def _api_base() -> str:
-    import os
-    return os.environ.get("API_HTTP_ADDR", "http://api:8002")
 
 
-async def _verify_code_value(code_val: str) -> Code | None:
-    if not code_val:
-        return None
-    try:
-        base = _api_base()
-        client = _get_httpx()
-        resp = await client.post(f"{base}/api/auth/verify-code", json={"code": code_val}, headers=_api_headers(), timeout=2.0)
-        if resp.status_code != 200:
-            return None
-        data = resp.json()
-        c = Code(code=code_val, label=data.get("label"), display_name=data.get("display_name"))
-        c.id = data.get("code_id", 0)  # type: ignore[attr-defined]
-        c.active = True  # type: ignore[attr-defined]
-        return c
-    except Exception:
-        return None
 
 
-async def _verify_code_by_id(cid: int) -> Code | None:
-    try:
-        base = _api_base()
-        client = _get_httpx()
-        resp = await client.post(f"{base}/api/auth/verify-code-id", json={"cid": cid}, headers=_api_headers(), timeout=2.0)
-        if resp.status_code != 200:
-            return None
-        data = resp.json()
-        # data has code_id/label/display_name
-        c = Code(code=data.get("code", ""), label=data.get("label"), display_name=data.get("display_name"))
-        c.id = data.get("code_id", cid)  # type: ignore[attr-defined]
-        c.active = True  # type: ignore[attr-defined]
-        if not c.code:
-            # fetch via /api/codes/{id} is public but need code value for mask, fetch from data["code"] if present
-            # if api didn't return code, keep label/display_name
-            c.code = "***"
-        return c
-    except Exception:
-        return None
 
 
 async def _get_authenticated_code(request: Request) -> Code | None:
@@ -204,7 +150,7 @@ async def _get_authenticated_code(request: Request) -> Code | None:
     cid = data.get("cid")
     if cid is None:
         return None
-    return await _verify_code_by_id(int(cid))
+    return await verify_code_by_id(int(cid))
 
 
 def _display_name(code: Code) -> str:
@@ -215,14 +161,6 @@ def _masked(code: str) -> str:
     return mask_code(code)
 
 
-class RequestIDMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
-        rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex
-        request.state.request_id = rid
-        _slog("request", method=request.method, path=request.url.path, request_id=rid)
-        resp = await call_next(request)
-        resp.headers["X-Request-ID"] = rid
-        return resp
 
 
 class ProxyFixMiddleware(BaseHTTPMiddleware):
@@ -277,12 +215,6 @@ def _manage_auth_redirect(request: Request) -> Response:
     return RedirectResponse(url=f"/manage/login?redirect={redirect_target}", status_code=302)
 
 
-def _api_headers() -> dict[str, str]:
-    cfg = get_config()
-    h: dict[str, str] = {"Content-Type": "application/json"}
-    if cfg.INTERNAL_API_KEY:
-        h["X-Internal-Api-Key"] = cfg.INTERNAL_API_KEY
-    return h
 
 
 async def _json_body(request: Request) -> dict[str, Any]:
@@ -756,17 +688,16 @@ async def _backup_context(
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
     yield
-    global _httpx_client
-    if _httpx_client is not None:
-        try:
-            await _httpx_client.aclose()
-        except Exception:
-            pass
+    try:
+        await api_client.client().aclose()
+    except Exception:
+        pass
+    api_client.reset()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
-    app.add_middleware(RequestIDMiddleware)  # type: ignore[arg-type]
+    app.add_middleware(RequestIDMiddleware, log=_slog)  # type: ignore[arg-type]
     app.add_middleware(CacheControlMiddleware, is_debug=get_config().is_debug)
     app.add_middleware(ProxyFixMiddleware)  # type: ignore[arg-type]
     app.add_middleware(CSPMiddleware)  # type: ignore[arg-type]
@@ -1023,7 +954,7 @@ def create_app() -> FastAPI:
         if code:
             apex = _apex_from_request(request)
             target = request.query_params.get("redirect", "/")
-            if not _safe_redirect_target(target, apex):
+            if not safe_redirect_target(target, apex):
                 target = "/"
             return RedirectResponse(url=target, status_code=302)
         csrf = _get_csrf_token(request)
@@ -1082,9 +1013,9 @@ def create_app() -> FastAPI:
             return templates.TemplateResponse(request, "login.html", {"request": request, "error": "Invalid CSRF token", "redirect": redirect_target, "csrf_token": _get_csrf_token(request), "is_custom": False, "custom_host": "", "login_host": login_host_err}, status_code=403)
         if not code_val:
             return templates.TemplateResponse(request, "login.html", {"request": request, "error": "Access code required", "redirect": redirect_target, "csrf_token": _get_csrf_token(request), "is_custom": False, "custom_host": "", "login_host": login_host_err}, status_code=400)
-        row = await _verify_code_value(code_val)
+        row = await verify_code_value(code_val)
         if row:
-            if not _safe_redirect_target(redirect_target, apex):
+            if not safe_redirect_target(redirect_target, apex):
                 redirect_target = "/"
             resp = RedirectResponse(url=redirect_target, status_code=302)
             _set_auth_cookie(resp, row, apex)
@@ -1102,7 +1033,7 @@ def create_app() -> FastAPI:
             if vresp.status_code == 200:
                 rid = vresp.json().get("rule_id")
                 tok = create_custom_token(int(rid))
-                if not _safe_redirect_target(redirect_target, apex):
+                if not safe_redirect_target(redirect_target, apex):
                     redirect_target = "/"
                 resp = RedirectResponse(url=redirect_target, status_code=302)
                 resp.set_cookie(key=f"gatekeeper_custom_{rid}", value=tok, domain=f".{apex}", path="/", httponly=True, samesite="lax", secure=True, max_age=43200)

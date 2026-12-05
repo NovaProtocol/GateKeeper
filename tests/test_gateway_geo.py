@@ -344,7 +344,7 @@ def test_a_login_attempt_gets_its_country_too(gateway_client: Any, monkeypatch: 
     async def _rate(_ip: str) -> tuple[bool, int, int]:
         return False, 0, 60
 
-    monkeypatch.setattr(module, "_verify_code_value", _verify)
+    monkeypatch.setattr(module, "verify_code_value", _verify)
     monkeypatch.setattr(module, "_check_access_code_rate_limited", _rate)
 
     r = _get(gateway_client, path="/?access_code=good-code", country="PH")
@@ -371,7 +371,7 @@ def test_a_failed_code_attempt_gets_its_country_too(
     async def _rate(_ip: str) -> tuple[bool, int, int]:
         return False, 0, 60
 
-    monkeypatch.setattr(module, "_verify_code_value", _verify)
+    monkeypatch.setattr(module, "verify_code_value", _verify)
     monkeypatch.setattr(module, "_check_access_code_rate_limited", _rate)
 
     r = _get(gateway_client, path="/?access_code=wrong", country="DE")

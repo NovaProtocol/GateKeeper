@@ -91,7 +91,7 @@ def _isolate_gateway_state() -> Any:
         dict(module._SettingCache),
     )
     _UpstreamHandler.hits.clear()
-    module._httpx_client = None
+    module.api_client.reset()
     yield
     module._CacheGroups, module._CacheRoutes, module._CachePages, module._CacheTs = (
         saved[0],
@@ -101,7 +101,7 @@ def _isolate_gateway_state() -> Any:
     )
     module._SettingCache.clear()
     module._SettingCache.update(saved[4])
-    module._httpx_client = None
+    module.api_client.reset()
 
 
 def login(client: Any, host: str, code: str = "a-good-code") -> Any:
@@ -118,7 +118,7 @@ def login(client: Any, host: str, code: str = "a-good-code") -> Any:
         return False, 0, 60
 
     with (
-        patch.object(gateway_module(), "_verify_code_value", _verify),
+        patch.object(gateway_module(), "verify_code_value", _verify),
         patch.object(gateway_module(), "_check_access_code_rate_limited", _rate),
     ):
         return client.get(

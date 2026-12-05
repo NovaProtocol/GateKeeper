@@ -1,0 +1,94 @@
+"""The one outbound HTTP client both services use to reach the API.
+
+Management and the auth gateway had their own copy of the same four helpers: the
+process-wide client, the JSON headers with the internal key, the base URL and the
+code lookup. They were identical, which means a timeout change or a header change
+had to be made twice, and could be made once.
+"""
+
+from __future__ import annotations
+
+import os
+
+import httpx
+
+from shared.config import get_config
+from shared.models import Code
+
+_client: httpx.AsyncClient | None = None
+
+
+def client() -> httpx.AsyncClient:
+    """The process-wide outbound client."""
+    global _client
+    if _client is None:
+        _client = httpx.AsyncClient(timeout=httpx.Timeout(10.0))
+    return _client
+
+
+def reset() -> None:
+    """Drop the cached client. Tests call this between cases."""
+    global _client
+    _client = None
+
+
+def base() -> str:
+    return os.environ.get("API_HTTP_ADDR", "http://api:8002")
+
+
+def headers() -> dict[str, str]:
+    """JSON plus the internal key, the way the API expects an internal caller."""
+    cfg = get_config()
+    out: dict[str, str] = {"Content-Type": "application/json"}
+    if cfg.INTERNAL_API_KEY:
+        out["X-Internal-Api-Key"] = cfg.INTERNAL_API_KEY
+    return out
+
+
+async def verify_code_value(code_val: str) -> Code | None:
+    """Resolve an access code by its value, or None when the API does not know it."""
+    if not code_val:
+        return None
+    try:
+        resp = await client().post(
+            f"{base()}/api/auth/verify-code",
+            json={"code": code_val},
+            headers=headers(),
+            timeout=2.0,
+        )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        code = Code(code=code_val, label=data.get("label"), display_name=data.get("display_name"))
+        code.id = data.get("code_id", 0)  # type: ignore[attr-defined]
+        code.active = True  # type: ignore[attr-defined]
+        return code
+    except Exception:
+        return None
+
+
+async def verify_code_by_id(cid: int) -> Code | None:
+    """Resolve an access code by id, or None when the API does not know it."""
+    try:
+        resp = await client().post(
+            f"{base()}/api/auth/verify-code-id",
+            json={"cid": cid},
+            headers=headers(),
+            timeout=2.0,
+        )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        code = Code(
+            code=data.get("code", ""),
+            label=data.get("label"),
+            display_name=data.get("display_name"),
+        )
+        code.id = data.get("code_id", cid)  # type: ignore[attr-defined]
+        code.active = True  # type: ignore[attr-defined]
+        if not code.code:
+            # The API may omit the value; the mask renders without it.
+            code.code = "***"
+        return code
+    except Exception:
+        return None

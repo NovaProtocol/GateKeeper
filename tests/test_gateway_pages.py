@@ -141,7 +141,7 @@ def upstream() -> Any:
 def _isolate_gateway_state(upstream: Any) -> Any:
     """Save and restore the gateway's module-scoped caches around every test.
 
-    ``_httpx_client`` is reset as well: it is closed by whichever module-scoped
+    the outbound client is reset as well: it is closed by whichever module-scoped
     client fixture ran first, so a retained handle from an earlier module would
     fail the proxying assertions below for a reason that has nothing to do with
     the code under test.
@@ -155,7 +155,7 @@ def _isolate_gateway_state(upstream: Any) -> Any:
         dict(module._SettingCache),
     )
     _UpstreamHandler.hits.clear()
-    module._httpx_client = None
+    module.api_client.reset()
     yield
     module._CacheGroups, module._CacheRoutes, module._CachePages, module._CacheTs = (
         saved[0],
@@ -165,7 +165,7 @@ def _isolate_gateway_state(upstream: Any) -> Any:
     )
     module._SettingCache.clear()
     module._SettingCache.update(saved[4])
-    module._httpx_client = None
+    module.api_client.reset()
     _UpstreamHandler.hits.clear()
 
 
