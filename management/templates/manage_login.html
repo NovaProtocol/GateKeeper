@@ -13,8 +13,8 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="redirect" value="{{ redirect }}">
         <div class="form-group">
-          <label style="font-size:.75rem;font-weight:600;color:var(--text-secondary);letter-spacing:.05em;text-transform:uppercase">Password</label>
-          <input type="password" name="manage_password" placeholder="••••••••" autofocus autocomplete="off" style="width:100%;background:var(--bg-primary);border:1px solid var(--border);border-radius:8px;padding:.7rem .9rem;color:var(--text-primary);font-family:'JetBrains Mono',monospace;outline:none">
+          <label for="manage-password" style="font-size:.75rem;font-weight:600;color:var(--text-secondary);letter-spacing:.05em;text-transform:uppercase">Password</label>
+          <input type="password" id="manage-password" name="manage_password" placeholder="••••••••" autofocus required autocomplete="current-password" enterkeyhint="done" style="width:100%;background:var(--bg-primary);border:1px solid var(--border);border-radius:8px;padding:.7rem .9rem;color:var(--text-primary);font-family:'JetBrains Mono',monospace;outline:none">
         </div>
         <button type="submit" class="btn btn-accent" style="width:100%;background:var(--accent);color:var(--bg-primary);font-weight:700;border-radius:8px;padding:.65rem;margin-top:.5rem">Authenticate</button>
       </form>
