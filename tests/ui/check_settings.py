@@ -232,7 +232,7 @@ def _login(module: Any, gateway: TestClient) -> Any:
         return False, 0, 60
 
     with (
-        patch.object(module, "_verify_code_value", _verify),
+        patch.object(module, "verify_code_value", _verify),
         patch.object(module, "_check_access_code_rate_limited", _rate),
     ):
         return gateway.get(
@@ -250,7 +250,7 @@ def _gateway_client(module: Any) -> TestClient:
     same process would proxy through a dead handle and answer 502 for reasons
     that have nothing to do with what is being checked here.
     """
-    module._httpx_client = None
+    module.api_client.reset()
     return TestClient(module.app)
 
 

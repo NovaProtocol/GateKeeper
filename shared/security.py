@@ -3,6 +3,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from urllib.parse import urlsplit
+
+from fastapi import Request
 
 
 def hash_custom_password(password: str, salt: str | None = None) -> tuple[str, str]:
@@ -66,3 +69,35 @@ def apex_domain(host: str) -> str:
     if len(parts) < 2:
         return host
     return ".".join(parts[-2:])
+
+
+def safe_redirect_target(target: str, apex: str) -> bool:
+    """True when a post-login target stays on this site.
+
+    A relative path is fine. An absolute one must be http(s) and land on the apex
+    or one of its subdomains, otherwise the login pages become an open redirect.
+    """
+    parts = urlsplit(target)
+    if not parts.scheme and not parts.netloc:
+        return target.startswith("/")
+    if parts.scheme in ("http", "https") and parts.netloc:
+        host = parts.netloc.split(":")[0].lower()
+        return host == apex or host.endswith("." + apex)
+    return False
+
+
+def same_origin(request: Request, apex: str | None = None) -> bool:
+    """True when the request's Origin or Referer names this site.
+
+    The management console and the gateway had one copy each, differing only in
+    how they resolved the apex. Both resolve it the same way now.
+    """
+    origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
+    if not origin:
+        return False
+    host = (urlsplit(origin).hostname or "").lower()
+    forwarded = request.headers.get("X-Forwarded-Host") or request.headers.get("Host", "")
+    current = forwarded.split(",")[0].strip().split(":")[0].lower()
+    if apex is None:
+        apex = apex_domain(current) if current else "projectnova.download"
+    return host in (current, apex) or host.endswith("." + apex)
