@@ -24,7 +24,7 @@
   <title>{% block title %}{% endblock %}</title>
 
   <link rel="preconnect" href="https://cdn.projectnova.download" crossorigin>
-  <link rel="stylesheet" href="https://cdn.projectnova.download/flat/dark/theme.css?v=8">
+  <link rel="stylesheet" href="https://cdn.projectnova.download/kit/flat/dark">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -49,7 +49,7 @@
       {% block nav_right %}
       <ul class="ui-navbar__links">{% block nav_links %}{% endblock %}</ul>
       {% block nav_right_pre %}{% endblock %}
-      <button class="ui-theme-toggle" aria-label="Toggle light/dark"></button>
+      <button type="button" class="ui-theme-toggle" title="Toggle light and dark theme" aria-label="Toggle light and dark theme"></button>
       {% block nav_right_extra %}{% endblock %}
       {% endblock %}
     </div>
