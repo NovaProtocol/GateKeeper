@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import uuid
 import datetime as dt
+import uuid
 from typing import Any
 
 import jwt
@@ -14,7 +14,7 @@ ALG = "HS256"
 
 
 def _now() -> dt.datetime:
-    return dt.datetime.now(dt.timezone.utc)
+    return dt.datetime.now(dt.UTC)
 
 
 def _secret(secret: str | None = None) -> str:

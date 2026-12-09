@@ -5,40 +5,52 @@ import json
 import logging
 import os
 import secrets
-import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from shared.jwt import create_access_token, create_custom_token, create_manage_token, decode_without_verify, verify_access_token, verify_manage_token
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from shared.client_ip import get_client_ip
-from shared.config import get_config
 from shared import api_client
 from shared.api_client import (
     base as _api_base,
+)
+from shared.api_client import (
     client as _get_httpx,
+)
+from shared.api_client import (
     headers as _api_headers,
+)
+from shared.api_client import (
     verify_code_by_id,
     verify_code_value,
 )
-from shared.middleware import CacheControlMiddleware, RequestIDMiddleware
+from shared.client_ip import get_client_ip
+from shared.config import get_config
 from shared.csp import apply_security_headers
+from shared.error_pages import render_error_html, wants_html
 from shared.geo import DEFAULT_GEO_MODE, GEO_MODES
 from shared.geo import plot_points as plot_geo_points
 from shared.geo import summarize as summarize_geo
 from shared.geo import totals as geo_totals
+from shared.jwt import (
+    create_access_token,
+    create_custom_token,
+    create_manage_token,
+    decode_without_verify,
+    verify_access_token,
+    verify_manage_token,
+)
+from shared.middleware import CacheControlMiddleware, RequestIDMiddleware
 from shared.models import Code
-from shared.error_pages import render_error_html, wants_html
 from shared.pages import glob_match, sample_from_pattern, split_pattern
-from shared.security import apex_domain as shared_apex, mask_code, safe_redirect_target, same_origin
+from shared.security import apex_domain as shared_apex
+from shared.security import mask_code, safe_redirect_target, same_origin
 from shared.settings_spec import (
     LOG_RETENTION_DAYS,
     MANAGE_FIELDS,
@@ -84,7 +96,7 @@ except Exception:
 
     limiter = _DummyLimiter()  # type: ignore[assignment]
     RateLimitExceeded = Exception  # type: ignore[assignment,misc]
-    SlowAPIMiddleware = None  # type: ignore[assignment]
+    SlowAPIMiddleware = None  # type: ignore[assignment,misc]
     _has_slowapi = False
 
 BASE_DIR = Path(__file__).parent
@@ -688,10 +700,8 @@ async def _backup_context(
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
     yield
-    try:
+    with suppress(Exception):
         await api_client.client().aclose()
-    except Exception:
-        pass
     api_client.reset()
 
 
@@ -721,7 +731,8 @@ def create_app() -> FastAPI:
         request_id: str | None,
         apex: str,
     ) -> Response:
-        from fastapi.responses import HTMLResponse as _HR, JSONResponse as _JR
+        from fastapi.responses import HTMLResponse as _HR
+        from fastapi.responses import JSONResponse as _JR
 
         if wants_html(request):
             html = render_error_html(
@@ -882,9 +893,12 @@ def create_app() -> FastAPI:
         apex = _apex_from_request(request)
         form = await request.form() if request.headers.get("content-type", "").startswith("application/x-www-form") else {}
         tok = str(form.get("csrf_token") if hasattr(form, "get") else "" or "")
-        if request.method == "POST" and not same_origin(request, apex):
-            if not _verify_csrf(request, tok):
-                return JSONResponse(status_code=403, content={"detail": "Cross-site request rejected"})
+        if (
+            request.method == "POST"
+            and not same_origin(request, apex)
+            and not _verify_csrf(request, tok)
+        ):
+            return JSONResponse(status_code=403, content={"detail": "Cross-site request rejected"})
         if tok and not _verify_csrf(request, tok):
             return JSONResponse(status_code=403, content={"detail": "Invalid CSRF"})
         resp = RedirectResponse(url="/login", status_code=302)
@@ -932,14 +946,11 @@ def create_app() -> FastAPI:
             exp = payload.get("exp") if payload else None
             if exp:
                 import datetime as _dt
-                exp_dt = _dt.datetime.fromtimestamp(int(exp), tz=_dt.timezone.utc)
-                delta = exp_dt - _dt.datetime.now(_dt.timezone.utc)
+                exp_dt = _dt.datetime.fromtimestamp(int(exp), tz=_dt.UTC)
+                delta = exp_dt - _dt.datetime.now(_dt.UTC)
                 hrs = max(0, int(delta.total_seconds() // 3600))
                 mins = max(0, int((delta.total_seconds() % 3600) // 60))
-                if hrs > 0:
-                    exp_label = f"{hrs}h {mins}m" if mins else f"{hrs}h"
-                else:
-                    exp_label = f"{mins}m"
+                exp_label = (f"{hrs}h {mins}m" if mins else f"{hrs}h") if hrs > 0 else f"{mins}m"
         except Exception:
             pass
         resp = templates.TemplateResponse(request, "landing.html", {"request": request, "authenticated": True, "name": name, "masked_code": masked, "code": code, "csrf_token": csrf, "exp_label": exp_label, "apex": apex})
@@ -974,7 +985,8 @@ def create_app() -> FastAPI:
                 client = _get_httpx()
                 g_resp = await client.get(f"{base}/api/groups", headers=_api_headers(), timeout=2.0)
                 if g_resp.status_code == 200:
-                    from shared.security import host_matches as _hm2, path_matches as _pm2
+                    from shared.security import host_matches as _hm2
+                    from shared.security import path_matches as _pm2
                     for grow in g_resp.json():
                         if not _hm2(grow.get("domain", ""), th):
                             continue
@@ -1767,7 +1779,7 @@ def create_app() -> FastAPI:
             raise
         except Exception as e:
             _slog("codes_create_failed", error=str(e))
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=str(e)) from e
         return RedirectResponse(url="/manage/codes", status_code=302)
 
     @app.post("/manage/codes/{cid}/active", response_class=HTMLResponse)
@@ -2045,7 +2057,7 @@ def create_app() -> FastAPI:
             top = []
         max_calls = max((x.get("calls", 0) for x in top), default=1)
         for x in top:
-            x["percent"] = int((x.get("calls", 0) / max_calls * 100)) if max_calls else 0
+            x["percent"] = int(x.get("calls", 0) / max_calls * 100) if max_calls else 0
         return await _render_manage(request, "manage/top_pages.html", {"pages": top})
 
     @app.get("/manage/settings", response_class=HTMLResponse)

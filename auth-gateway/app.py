@@ -2,35 +2,48 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
-
-import secrets
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
-from shared.jwt import create_access_token, create_custom_token, verify_access_token, verify_custom_token
-
-from shared.error_pages import render_error_html, render_maintenance_html, wants_html
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from shared.client_ip import get_client_ip
-from shared.config import get_config
 from shared import api_client
 from shared.api_client import (
     base as _api_base,
+)
+from shared.api_client import (
     client as _get_httpx,
+)
+from shared.api_client import (
     headers as _api_headers,
+)
+from shared.api_client import (
     verify_code_value,
 )
-from shared.middleware import CacheControlMiddleware, RequestIDMiddleware, enforce_private_cache_control
+from shared.client_ip import get_client_ip
+from shared.config import get_config
 from shared.csp import apply_security_headers
+from shared.error_pages import render_error_html, render_maintenance_html, wants_html
 from shared.gate import DEFAULT_UNMATCHED_ACTION, find_group_rule, resolve_rule_action
 from shared.geo import get_country
+from shared.jwt import (
+    create_access_token,
+    create_custom_token,
+    verify_access_token,
+    verify_custom_token,
+)
+from shared.middleware import (
+    CacheControlMiddleware,
+    RequestIDMiddleware,
+    enforce_private_cache_control,
+)
 from shared.models import Code, CustomPage, Route, Rule, RuleGroup
 from shared.pages import pattern_matches
 from shared.rule_defaults import DEFAULT_ACTIVE_READING
@@ -151,7 +164,8 @@ def _error_response(  # type: ignore[no-untyped-def]
     request_id: str | None,
     apex: str,
 ) -> Response:
-    from fastapi.responses import HTMLResponse as _HR, JSONResponse as _JR
+    from fastapi.responses import HTMLResponse as _HR
+    from fastapi.responses import JSONResponse as _JR
 
     if wants_html(request):
         html = render_error_html(
@@ -618,9 +632,7 @@ def _find_route(host: str, path: str, routes: list[Route]) -> Route | None:
             if path == prefix.rstrip("/") or path.startswith(prefix):
                 candidates.append(r)
         else:
-            if path == rp or path.startswith(rp.rstrip("/") + "/"):
-                candidates.append(r)
-            elif rp == path:
+            if path == rp or path.startswith(rp.rstrip("/") + "/") or rp == path:
                 candidates.append(r)
     if not candidates:
         return None
@@ -815,27 +827,21 @@ def _check_custom_password_param(request: Request, rule: Rule) -> bool:
         return False
     xf_uri = request.headers.get("X-Forwarded-Uri", "")
     params: list[tuple[str, str]] = []
-    if xf_uri:
-        params = parse_qsl(urlsplit(xf_uri).query)
-    else:
-        params = list(request.query_params.items())
+    params = parse_qsl(urlsplit(xf_uri).query) if xf_uri else list(request.query_params.items())
     for k, v in params:
-        if k in ("custom_password", "customPassword", "password"):
-            if verify_custom_password(v, rule.custom_password_hash, rule.custom_password_salt):
-                return True
+        if k in ("custom_password", "customPassword", "password") and verify_custom_password(
+            v, rule.custom_password_hash, rule.custom_password_salt
+        ):
+            return True
     hdr = request.headers.get("X-Custom-Password", "")
-    if hdr and verify_custom_password(hdr, rule.custom_password_hash, rule.custom_password_salt):
-        return True
-    return False
+    return bool(hdr and verify_custom_password(hdr, rule.custom_password_hash, rule.custom_password_salt))
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
     yield
-    try:
+    with suppress(Exception):
         await api_client.client().aclose()
-    except Exception:
-        pass
     api_client.reset()
 
 
@@ -967,7 +973,7 @@ def create_app() -> FastAPI:
         if not path.startswith("/"):
             path = "/" + path
         apex = _apex_from_host(host) if host else _apex_from_host(request.headers.get("Host", ""))
-        routes, groups, _pages = await _load_caches()
+        _routes, groups, _pages = await _load_caches()
         # Audited like any other request: a maintenance refusal that leaves no
         # row would make the switch invisible in the log it is explained by.
         maintenance = await _maintenance_response(request, host, path, apex)
@@ -1440,10 +1446,8 @@ def create_app() -> FastAPI:
             self.rp = rp
 
         async def __call__(self) -> None:
-            try:
+            with suppress(Exception):
                 await self.rp.aclose()
-            except Exception:
-                pass
 
     @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])
     @limiter.limit("100/minute")

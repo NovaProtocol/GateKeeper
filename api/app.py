@@ -15,16 +15,16 @@ from typing import Any
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import delete, func, or_, select, text, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from shared import ipapi
 from shared.backup import SECTIONS, apply_backup, build_backup, config_warnings
 from shared.backup import validate as validate_backup
 from shared.backup import verify as verify_backup
 from shared.config import get_config
-from shared.middleware import CacheControlMiddleware
 from shared.db import Base, get_db, get_engine, get_sessionmaker
 from shared.gate import _is_active as rule_is_active
 from shared.geo import (
@@ -39,7 +39,7 @@ from shared.geo import (
     normalize_country,
     summarize,
 )
-from shared import ipapi
+from shared.middleware import CacheControlMiddleware
 from shared.models import AuditLog, Code, CustomPage, IpGeo, Route, Rule, RuleGroup, Setting
 from shared.pages import (
     DEFAULT_PAGE_CONTENT_TYPE as pages_default_content_type,
@@ -57,6 +57,12 @@ from shared.rule_defaults import (
 )
 from shared.rule_defaults import DEFAULT_ACTION as DEFAULT_CATCH_ALL_ACTION
 from shared.rule_defaults import load as rule_defaults_load
+from shared.security import (
+    hash_custom_password,
+    host_matches,
+    is_valid_host,
+    path_matches,
+)
 from shared.settings_spec import (
     LOG_RETENTION_DAYS,
     MANAGE_FIELDS,
@@ -66,12 +72,6 @@ from shared.settings_spec import (
     as_int,
     default_value,
     validate_value,
-)
-from shared.security import (
-    hash_custom_password,
-    host_matches,
-    is_valid_host,
-    path_matches,
 )
 
 try:
@@ -358,7 +358,7 @@ def _parse_dt(s: str | None, *, end_of_day: bool = False) -> dt.datetime | None:
     """
     if not s:
         return None
-    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%Y-%m-%dT%H:%M:%S%z"):
+    for _fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%Y-%m-%dT%H:%M:%S%z"):
         try:
             parsed = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
         except Exception:
@@ -449,7 +449,7 @@ def _migrate_audit(sync_conn: Any) -> None:
             )
     except Exception:
         pass
-    try:
+    with suppress(Exception):
         sync_conn.execute(
             text(
                 "CREATE TABLE IF NOT EXISTS settings "
@@ -457,8 +457,6 @@ def _migrate_audit(sync_conn: Any) -> None:
                 "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)"
             )
         )
-    except Exception:
-        pass
 
 
 @asynccontextmanager
@@ -547,8 +545,8 @@ async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
             res = await s.execute(select(RuleGroup).where(RuleGroup.name == name))
             grp2 = res.scalars().first()
             if not grp2:
-                res = await s.execute(select(func.max(RuleGroup.display_order)).where(RuleGroup.is_default == False))  # noqa: E712
-                max_ord = res.scalar()
+                res_max = await s.execute(select(func.max(RuleGroup.display_order)).where(RuleGroup.is_default == False))  # noqa: E712
+                max_ord = res_max.scalar()
                 order = (max_ord + 1) if max_ord is not None else 0
                 if order >= 9999:
                     order = 9998
@@ -688,7 +686,7 @@ def create_app() -> FastAPI:
             try:
                 port = int(str(port_raw).strip() or 8080)
             except Exception:
-                raise HTTPException(status_code=400, detail="port must be a number")
+                raise HTTPException(status_code=400, detail="port must be a number") from None
             if not upstream:
                 raise HTTPException(status_code=400, detail="upstream (container name) required")
             if not (1 <= port <= 65535):
@@ -712,7 +710,7 @@ def create_app() -> FastAPI:
             await db.refresh(r)
         except IntegrityError:
             await db.rollback()
-            raise HTTPException(status_code=409, detail="host exists")
+            raise HTTPException(status_code=409, detail="host exists") from None
         return {"id": r.id, "host": r.host, "path": r.path, "route_type": r.route_type, "upstream": r.upstream, "port": r.port, "redirect_target": r.redirect_target, "redirect_code": r.redirect_code}
 
     @app.put("/api/routes/{rid}", dependencies=[Depends(_require_internal)])
@@ -740,7 +738,7 @@ def create_app() -> FastAPI:
             try:
                 port = int(str(port_raw).strip() or 8080)
             except Exception:
-                raise HTTPException(status_code=400, detail="port must be a number")
+                raise HTTPException(status_code=400, detail="port must be a number") from None
             if not upstream:
                 raise HTTPException(status_code=400, detail="upstream required")
             if not (1 <= port <= 65535):
@@ -857,7 +855,7 @@ def create_app() -> FastAPI:
             await db.refresh(p)
         except IntegrityError:
             await db.rollback()
-            raise HTTPException(status_code=409, detail="pattern exists")
+            raise HTTPException(status_code=409, detail="pattern exists") from None
         return _page_json(p)
 
     @app.put("/api/pages/{pid}", dependencies=[Depends(_require_internal)])
@@ -905,7 +903,7 @@ def create_app() -> FastAPI:
             await db.refresh(p)
         except IntegrityError:
             await db.rollback()
-            raise HTTPException(status_code=409, detail="pattern exists")
+            raise HTTPException(status_code=409, detail="pattern exists") from None
         return _page_json(p)
 
     @app.delete("/api/pages/{pid}", dependencies=[Depends(_require_internal)])
@@ -980,7 +978,7 @@ def create_app() -> FastAPI:
             await db.refresh(g)
         except IntegrityError:
             await db.rollback()
-            raise HTTPException(status_code=409, detail="group exists")
+            raise HTTPException(status_code=409, detail="group exists") from None
         # Every group needs its catch-all from the moment it exists, or the gate
         # refuses every path the group does not name and the invariant is broken
         # until someone notices. Gating is the default: a public group has to be
@@ -1025,7 +1023,7 @@ def create_app() -> FastAPI:
             await db.refresh(obj)
         except IntegrityError:
             await db.rollback()
-            raise HTTPException(status_code=409, detail="group exists")
+            raise HTTPException(status_code=409, detail="group exists") from None
         return {
             "id": obj.id,
             "name": obj.name,
@@ -1322,7 +1320,7 @@ def create_app() -> FastAPI:
             await db.refresh(c)
         except IntegrityError:
             await db.rollback()
-            raise HTTPException(status_code=409, detail="code exists")
+            raise HTTPException(status_code=409, detail="code exists") from None
         return {"id": c.id, "code": c.code, "label": c.label, "display_name": c.display_name}
 
     @app.get("/api/codes/{cid}")
@@ -1417,7 +1415,7 @@ def create_app() -> FastAPI:
     ):
         q = select(AuditLog)
         cq = select(func.count()).select_from(AuditLog)
-        filt = []
+        filt: list[ColumnElement[bool]] = []
         if host:
             if "*" in host or "?" in host:
                 like = _glob_to_like(host)
@@ -1529,7 +1527,7 @@ def create_app() -> FastAPI:
 
         # Built once and reused, so the plotted rows and the mode's total cannot
         # drift apart and report an unplotted bucket that is really a filter bug.
-        filters = []
+        filters: list[ColumnElement[bool]] = []
         if mode == "gated":
             filters.append(AuditLog.code_id.is_not(None))
         elif mode == "blocked":
@@ -1649,7 +1647,7 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/api/logs/export")
-    async def logs_export(format: str = Query(default="csv"), db=Depends(get_db)):  # type: ignore[no-untyped-def]  # noqa: A002
+    async def logs_export(format: str = Query(default="csv"), db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(AuditLog).order_by(AuditLog.ts.desc()).limit(10000))
         rows = res.scalars().all()
         if format == "csv":
@@ -1690,7 +1688,7 @@ def create_app() -> FastAPI:
         try:
             cid_int = int(str(cid).strip())
         except Exception:
-            raise HTTPException(status_code=400, detail="cid required")
+            raise HTTPException(status_code=400, detail="cid required") from None
         res = await db.execute(select(Code).where(Code.id == cid_int))
         obj = res.scalars().first()
         if not obj or not obj.active:
@@ -1771,7 +1769,7 @@ def create_app() -> FastAPI:
             try:
                 val = validate_value(key, val)
             except ValueError as e:
-                raise HTTPException(status_code=400, detail=str(e))
+                raise HTTPException(status_code=400, detail=str(e)) from e
         res = await db.execute(select(Setting).where(Setting.key == key))
         obj = res.scalars().first()
         if obj:
@@ -1964,7 +1962,7 @@ def create_app() -> FastAPI:
             )
         ).scalar()
 
-        async def breakdown(column: Any) -> list[dict[str, Any]]:  # noqa: ANN401
+        async def breakdown(column: Any) -> list[dict[str, Any]]:
             q = (
                 select(column, func.count())
                 .where(AuditLog.ip == ip)
@@ -2080,7 +2078,7 @@ def create_app() -> FastAPI:
             await db.commit()
         except Exception as e:
             await db.rollback()
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=str(e)) from e
         try:
             await ipapi.ensure_queued(db, obj.ip)
         except Exception as e:

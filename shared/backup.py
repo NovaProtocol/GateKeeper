@@ -672,12 +672,12 @@ async def _detach_audit_refs(db: AsyncSession) -> dict[str, int]:
     """Null every audit reference the restored configuration cannot resolve."""
     detached: dict[str, int] = {}
     for column, section in AUDIT_REFERENCES.items():
-        model = {"codes": Code, "rules": Rule, "groups": RuleGroup}[section]
+        model: Any = {"codes": Code, "rules": Rule, "groups": RuleGroup}[section]
         target = getattr(AuditLog, column)
         present = select(model.id)
         stmt = update(AuditLog).where(target.is_not(None), target.not_in(present))
         res = await db.execute(stmt.values({column: None}))
-        detached[column] = res.rowcount or 0
+        detached[column] = int(getattr(res, "rowcount", 0) or 0)
     return detached
 
 

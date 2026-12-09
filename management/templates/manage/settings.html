@@ -164,10 +164,9 @@
             <label for="log_retention_days">Log retention (days)</label>
             <input id="log_retention_days" name="log_retention_days" type="number" min="7" max="3650" value="{{ values.log_retention_days }}" title="How long audit rows are kept" aria-label="Log retention in days">
             <p class="set-note">
-              Used by <code>api/app.py:prune_audit_logs</code>, which runs once at API startup and
-              whenever the button below is pressed. There is no scheduler: nothing ages rows out
-              while the API keeps running. Currently sourced from the
-              <strong>{{ environment.log_retention_source }}</strong>.
+              Runs at startup and when you press Prune below, in
+              <code>prune_audit_logs</code>. Rows are not aged out while the API keeps running.
+              Currently sourced from <strong>{{ environment.log_retention_source }}</strong>.
             </p>
           </div>
         </div>

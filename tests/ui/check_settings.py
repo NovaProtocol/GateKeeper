@@ -26,7 +26,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parent.parent.parent
@@ -256,9 +256,9 @@ def _gateway_client(module: Any) -> TestClient:
 
 class _Upstream(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    hits: list[str] = []
+    hits: ClassVar[list[str]] = []
 
-    def do_GET(self) -> None:  # noqa: N802 - the stdlib name
+    def do_GET(self) -> None:
         type(self).hits.append(self.path)
         body = b"upstream-ok"
         self.send_response(200)
@@ -479,7 +479,7 @@ def item_5(manage: TestClient) -> None:
     print()
     print("--- 5. retention: boot sweep, POST /api/logs/prune and the button ---")
 
-    now = dt.datetime.utcnow()  # noqa: DTZ003 - the column stores naive UTC
+    now = dt.datetime.utcnow()
 
     _clear_logs()
     _insert_log(now - dt.timedelta(days=40), "old-40.test")
@@ -537,7 +537,7 @@ def item_5(manage: TestClient) -> None:
 
 def main() -> int:
     print("=" * 78)
-    print("PHASE 5 VERIFICATION  (throwaway db: %s)" % DB_PATH.name)
+    print(f"PHASE 5 VERIFICATION  (throwaway db: {DB_PATH.name})")
     print("=" * 78)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Upstream)

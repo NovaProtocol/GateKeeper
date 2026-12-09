@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Optional
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func, text
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
@@ -16,10 +15,10 @@ class Route(Base):
     host: Mapped[str] = mapped_column(String(255), index=True)
     path: Mapped[str] = mapped_column(String(1024), default="/", server_default="/")
     route_type: Mapped[str] = mapped_column(String(16), default="proxy", server_default="proxy")
-    upstream: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    redirect_target: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
-    redirect_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=302, server_default="302")
+    upstream: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    redirect_target: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    redirect_code: Mapped[int | None] = mapped_column(Integer, nullable=True, default=302, server_default="302")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -40,11 +39,11 @@ class Rule(Base):
     group_id: Mapped[int] = mapped_column(ForeignKey("rule_groups.id", ondelete="CASCADE"), index=True)
     path: Mapped[str] = mapped_column(String(1024))
     action: Mapped[str] = mapped_column(String(32))
-    custom_password_hash: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    custom_password_salt: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    allow_ip: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    allow_time: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    rate_limit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    custom_password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    custom_password_salt: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    allow_ip: Mapped[str | None] = mapped_column(Text, nullable=True)
+    allow_time: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    rate_limit: Mapped[str | None] = mapped_column(String(64), nullable=True)
     display_order: Mapped[int] = mapped_column(Integer, index=True)
     #: The group's `/*` catch-all. Exactly one per group, always last, and the
     #: only rule that cannot be deleted or moved. See `shared/backup.py` for the
@@ -108,11 +107,11 @@ class Code(Base):
     __tablename__ = "codes"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     code: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    label: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    display_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
-    last_accessed: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    last_accessed: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Setting(Base):
@@ -126,37 +125,37 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
-    ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
-    host: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
-    path: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True, index=True)
-    action: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, index=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    host: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    path: Mapped[str | None] = mapped_column(String(1024), nullable=True, index=True)
+    action: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     #: The visitor's country, as the tunnel reported it. Country only: no city and
     #: no coordinates are derived from the visitor's own address. Rows written
     #: before this column existed stay NULL and are reported as "Unknown"
     #: rather than guessed at from the address.
     country: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)
-    code_id: Mapped[Optional[int]] = mapped_column(ForeignKey("codes.id"), nullable=True, index=True)
-    rule_group_id: Mapped[Optional[int]] = mapped_column(ForeignKey("rule_groups.id"), nullable=True)
-    rule_id: Mapped[Optional[int]] = mapped_column(ForeignKey("rules.id"), nullable=True)
-    matched_action: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    user_agent: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
-    request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    referer: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
-    method: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
-    status_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    attempted_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    code_id: Mapped[int | None] = mapped_column(ForeignKey("codes.id"), nullable=True, index=True)
+    rule_group_id: Mapped[int | None] = mapped_column(ForeignKey("rule_groups.id"), nullable=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("rules.id"), nullable=True)
+    matched_action: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    referer: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    method: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attempted_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: The rest of what the origin can see about a request, kept because a
     #: moderation decision is made on it: the browser's language preferences, the
     #: client hints it volunteers, Cloudflare's own ray id for the request, and
     #: the query string (the path alone loses what was being asked for). All
     #: nullable - a gateway that predates them sends nothing, and that is a NULL
     #: rather than a rejected row.
-    accept_language: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    sec_ch_ua: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    sec_ch_ua_platform: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    cf_ray: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    query: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    accept_language: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    sec_ch_ua: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sec_ch_ua_platform: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    cf_ray: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    query: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
 
 class IpGeo(Base):
@@ -180,28 +179,28 @@ class IpGeo(Base):
     __tablename__ = "ip_geo"
     ip: Mapped[str] = mapped_column(String(64), primary_key=True)
     #: The full JSON body from freeipapi, or NULL while queued.
-    data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    data: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Lifted from ``data.countryCode`` so the audit can compare without parsing.
-    country_code: Mapped[Optional[str]] = mapped_column(String(2), nullable=True, index=True)
+    country_code: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)
     #: Lifted from ``data.latitude``/``longitude`` for the map. Same reasoning as
     #: ``country_code``, and one more: the map groups by these, and picking two
     #: numbers out of a JSON blob in SQL is backend-specific - SQLite and MySQL do
     #: it differently - which a query that has to run on both should not be.
-    latitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    longitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     #: When this address entered the queue, and - after a failure - the earliest
     #: time it may be attempted again.
     queued_at: Mapped[dt.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(), index=True
     )
     #: When the lookup last succeeded. NULL is the queue.
-    fetched_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    fetched_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     #: Failed attempts since the last success, and the last reason. Visible so a
     #: row that never resolves is legible instead of merely absent.
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
-    last_error: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
     #: Set when an operator asks for this address to be looked up again. The row
     #: keeps its data and its ``fetched_at`` - so the page still shows what it
     #: knows and how old it is - while jumping the queue ahead of the staleness
     #: floor. The worker clears it on the next successful lookup.
-    refresh_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime, nullable=True)
+    refresh_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)

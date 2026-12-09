@@ -220,7 +220,7 @@ def _clear_logs() -> None:
 def log_window():
     """A clean log table with rows on both sides of a seven-day boundary."""
     _clear_logs()
-    now = dt.datetime.utcnow()  # noqa: DTZ003 - matches the column's naive UTC
+    now = dt.datetime.utcnow()
     _insert_log(now - dt.timedelta(days=30), "old-30.test")
     _insert_log(now - dt.timedelta(days=8), "old-8.test")
     _insert_log(now - dt.timedelta(days=6), "recent-6.test")
@@ -260,7 +260,7 @@ def test_prune_boundary_is_about_the_row_and_not_a_rounding(client: Any) -> None
     if the comparison ever becomes `<=` on a whole day.
     """
     _clear_logs()
-    now = dt.datetime.utcnow()  # noqa: DTZ003 - matches the column's naive UTC
+    now = dt.datetime.utcnow()
     _insert_log(now - dt.timedelta(days=7, minutes=1), "just-outside.test")
     _insert_log(now - dt.timedelta(days=7) + dt.timedelta(minutes=1), "just-inside.test")
 

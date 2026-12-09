@@ -8,7 +8,9 @@ dependencies = []
 line-length = 100
 target-version = "py313"
 lint.select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
-lint.ignore = []
+# E501: the long lines here are HTML built in Python and fixture data, not code.
+# B008: Depends(...) in a default argument is how FastAPI injects dependencies.
+lint.ignore = ["E501", "B008"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -18,6 +20,7 @@ known-first-party = ["tests"]
 
 [tool.mypy]
 python_version = "3.14"
+plugins = ["pydantic.mypy"]
 strict = false
 warn_return_any = true
 warn_unused_configs = true

@@ -5,10 +5,9 @@ import logging
 import os
 from pathlib import Path
 
+from cache import CacheControlMiddleware
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
-
-from cache import CacheControlMiddleware
 
 SITE_DIR = Path(__file__).resolve().parent / "site"
 

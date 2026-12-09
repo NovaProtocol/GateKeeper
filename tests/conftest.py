@@ -45,7 +45,6 @@ os.environ["API_HTTP_ADDR"] = "http://api.invalid:8002"
 # Imported only after the environment is in place.
 from api.app import app as api_app  # noqa: E402
 from management.app import app as manage_app  # noqa: E402
-
 from shared import ipapi  # noqa: E402
 
 
@@ -61,7 +60,7 @@ def _no_ipapi_worker() -> Iterator[None]:
     """
     original = ipapi.worker_loop
 
-    async def _idle(sessionmaker, **kwargs) -> None:  # noqa: ANN001, ANN003
+    async def _idle(sessionmaker, **kwargs) -> None:
         await asyncio.sleep(3600)
 
     ipapi.worker_loop = _idle

@@ -37,8 +37,8 @@ from shared.settings_spec import (
 )
 from tests.test_gateway_failclosed import (
     HOST,
-    _UpstreamHandler,
     _unique_ip,
+    _UpstreamHandler,
     gateway_module,
     install_cache,
     make_group,

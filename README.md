@@ -8,43 +8,36 @@
 
 One login for a family of self-hosted web apps.
 
-GateKeeper sits in front of every app I run and answers a single question before a request is
-allowed through: has this visitor already proven who they are?
+GateKeeper sits in front of every app I run and answers one question before a request is allowed
+through: has this visitor already proven who they are?
 
-A signed cookie on the shared domain is the credential. Anyone without one is sent to a login page
-instead of the app they asked for. Entering a correct access code once is enough to get into every
-app behind the gate, and closing the browser or letting the cookie expire closes that session again.
+A signed cookie on the shared domain is the credential. A visitor without one is sent to a login
+page instead of the app they asked for. One access code gets into every app behind the gate, and
+the session ends when the cookie is closed or expires.
 
-**Design language:** flat. Per-app Tailwind plus the shared `flat/dark` kit from the CDN. No Bootstrap.
+Design language: flat, per-app Tailwind plus the shared `flat/dark` kit from the CDN.
 
 ## What it does
 
-**One gate, many apps.** Every app keeps its own domain and its own code, and none of them implement
-login themselves. They also do not have to trust the gate blindly: the gate tells them who the
-visitor is, and they act on that. This means adding a new app behind the gate is a routing change,
-not an authentication project.
+Every app keeps its own domain and its own code, and none of them implement login themselves. The
+gate tells them who the visitor is and they act on that, so putting a new app behind the gate is a
+routing change.
 
-**Access codes with a real lifecycle.** Codes are created from an admin panel, can be labelled with
-who they were given to, and are revoked with one click. Revoking a code signs that visitor out of
-everything on their next request, which matters when a code was handed out and should not have been.
+Access codes are created in the panel, labelled with who they were given to, and revoked with one
+click. Revoking signs that visitor out of everything on their next request.
 
-**A way back in.** A backup code exists so that losing the admin password cannot lock the owner out
-of their own panel. This is the failure mode that makes home-grown authentication frightening to
-operate, and it is worth designing around up front.
+A backup code means a lost admin password cannot lock the owner out of their own panel.
 
-**Per-path rules.** A single app can be public on one path and private on another. It is common to
-want `/robots.txt` readable while the rest of a site is not, or to keep a status endpoint open for a
-monitoring service.
+Rules match per path, so one app can be public at `/robots.txt` and private everywhere else, and a
+status endpoint can stay open for a monitoring service.
 
-**Maintenance mode.** Every gated site can be switched to a themed notice while the admin panel stays
-reachable. Flipping that switch cannot strand the operator, because the panel is deliberately exempt.
+Maintenance mode puts a themed notice on every gated site while the panel stays reachable.
 
-**Custom pages.** Small static responses, such as a `robots.txt` or a domain verification file, are
-served from the panel instead of being deployed into an application. They are also the one thing
-allowed to be served without authentication, and only where the governing rule permits it.
+Custom pages serve small static responses, such as a `robots.txt` or a domain verification file,
+from the panel. They are the one thing served without authentication, and only where the rule
+allows it.
 
-**A visitor map.** Recent traffic grouped by country and by address, so an unexpected spike has an
-explanation rather than being a mystery.
+The visitor map groups recent traffic by country and by address.
 
 ## Running it
 
@@ -58,11 +51,9 @@ The login page is at `/`, and the admin panel lives at `/manage/login`.
 
 ## Documentation
 
-Full documentation is served by the stack at `/documentation/`, and the sources are in
-[`documentation/docs`](documentation/docs).
-
-It covers the rule model and how a request is resolved, the session and cookie contract, the audit
-and retention behaviour, and the management panel page by page.
+The stack serves the docs at `/documentation/`; the sources are in
+[`documentation/docs`](documentation/docs). It covers the rule model and how a request is resolved,
+the session and cookie contract, audit retention, and the panel page by page.
 
 ## License
 

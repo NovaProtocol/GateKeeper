@@ -379,7 +379,7 @@ LEGACY_STAT_CSS = """
 .stat-card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:1.5rem}
 .stat-number{font-family:'JetBrains Mono',monospace;font-size:2rem;font-weight:700;color:var(--accent);line-height:1.2}
 .stat-label{font-size:.875rem;color:var(--text-secondary);margin-top:.25rem}
-"""  # noqa: E501
+"""
 
 STRIP_MEASURE = """
 () => {

@@ -11,7 +11,7 @@ import html
 try:
     from fastapi import Request as _Request  # type: ignore[import-not-found]
 except Exception:
-    _Request = object  # type: ignore[assignment]
+    _Request = object  # type: ignore[assignment,misc]
 
 
 def wants_html(request: _Request) -> bool:  # type: ignore[no-untyped-def]
@@ -26,10 +26,11 @@ def wants_html(request: _Request) -> bool:  # type: ignore[no-untyped-def]
         if "text/html" in accept:
             return True
         # X-Requested-With is a common AJAX marker
-        if request.headers.get("x-requested-with"):
-            # if it explicitly asked for json, stay json
-            if "application/json" in accept or "json" in accept:
-                return False
+        # if it explicitly asked for json, stay json
+        if request.headers.get("x-requested-with") and (
+            "application/json" in accept or "json" in accept
+        ):
+            return False
         # fallback: if accept is empty or */* assume browser when
         # not explicitly json, but we keep json for empty to avoid
         # breaking health checks that assert {"detail": ...}

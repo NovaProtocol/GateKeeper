@@ -32,7 +32,8 @@ import datetime as dt
 import json
 import time
 from collections import deque
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import httpx
 import structlog
@@ -82,7 +83,7 @@ TIMEOUT_S = 10.0
 
 def utcnow() -> dt.datetime:
     """Naive UTC, matching how the rest of the schema stores timestamps."""
-    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    return dt.datetime.now(dt.UTC).replace(tzinfo=None)
 
 
 class RateLimited(RuntimeError):
@@ -173,10 +174,10 @@ def coordinates_of(data: dict[str, Any] | None) -> tuple[float | None, float | N
     def number(value: Any) -> float | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
-        value = float(value)
-        if value != value:  # NaN
+        number_value = float(value)
+        if number_value != number_value:  # NaN
             return None
-        return value
+        return number_value
 
     lat, lon = number(data.get("latitude")), number(data.get("longitude"))
     if lat is None or lon is None:
@@ -353,7 +354,7 @@ async def worker_step(
         limiter.pause_for(RATE_LIMIT_PAUSE_S)
         log.warning("ipapi_rate_limited", ip=address, error=str(exc)[:200])
         return True
-    except Exception as exc:  # noqa: BLE001 - a failed lookup is stored as a failure
+    except Exception as exc:
         async with sessionmaker() as session:
             row = await session.get(IpGeo, address)
             if row is not None:
@@ -418,7 +419,7 @@ async def worker_loop(
             worked = await worker_step(sessionmaker, limiter=limiter, fetcher=fetcher)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001 - the loop must outlive any one failure
+        except Exception as exc:
             log.warning("ipapi_worker_error", error=str(exc)[:200])
             worked = False
         if worked:
