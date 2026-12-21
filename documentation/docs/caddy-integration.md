@@ -46,7 +46,7 @@ The `route` block is load-bearing, not decoration: written as bare siblings, Cad
 Apps with their own Caddy historically joined `gatekeeper` and gated per-handle:
 
 ```caddy
-example.com {
+example.test {
  reverse_proxy app:8080
 }
 ```
@@ -69,4 +69,4 @@ GateKeeper itself is not gated (self-loop would block `/`). Docs are gated on th
 
 ## Magic Links
 
-`https://app.example.com/page?access_code=<code>` → sets `gatekeeper_token` on `.<apex>` and `302`s stripped. No app code needed.
+`https://app.example.test/page?access_code=<code>` → sets `gatekeeper_token` on `.<apex>` and `302`s stripped. No app code needed.

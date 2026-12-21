@@ -72,7 +72,7 @@
         <input type="date" id="geo-from" name="from" value="{{ filters.from }}" title="Only requests on or after this date" aria-label="From date">
         <label for="geo-to">To</label>
         <input type="date" id="geo-to" name="to" value="{{ filters.to }}" title="Only requests up to the end of this date" aria-label="To date">
-        <input name="host" value="{{ filters.host }}" placeholder="host e.g. *.example.com" title="Only this host (a * wildcard works)" aria-label="Host filter">
+        <input name="host" value="{{ filters.host }}" placeholder="host e.g. *.example.test" title="Only this host (a * wildcard works)" aria-label="Host filter">
         <label class="map-check" for="geo-valid"><input type="checkbox" id="geo-valid" name="only_valid" value="1" title="Only requests the origin actually served: no login redirects, route misses or errors" aria-label="Valid requests only" {% if filters.only_valid %}checked{% endif %}> valid requests only</label>
         <button class="btn btn-accent btn-sm" type="submit" title="Re-plot with these filters" aria-label="Apply filters"><i class="fa-solid fa-filter" aria-hidden="true"></i> Apply</button>
         {% if filtered %}<a class="btn btn-ghost btn-sm" href="/manage/audit" title="Drop every filter" aria-label="Clear filters">Clear</a>{% endif %}

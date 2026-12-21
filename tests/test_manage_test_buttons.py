@@ -403,7 +403,7 @@ def test_the_rule_modal_pins_a_host_to_test_against(manage_client, monkeypatch) 
     html = _page(manage_client, "/manage/rules/10", monkeypatch)
 
     assert "_ruleHost()" in html
-    assert "probe.example.com" in html, "the default group has no host of its own"
+    assert "probe.example.test" in html, "the default group has no host of its own"
     assert "_ruleGroupDomain" in html
 
 

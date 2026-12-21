@@ -131,9 +131,9 @@ def glob_match(pattern: str, value: str) -> bool:
 def host_glob_matches(host_glob: str, host: str) -> bool:
     """Host half of a pattern against a hostname, case-insensitively.
 
-    ``*.example.com`` also matches the bare ``example.com``, mirroring
+    ``*.example.test`` also matches the bare ``example.test``, mirroring
     :func:`shared.security.host_matches`, so a page and a rule that both name
-    ``*.example.com`` cover the same set of hosts. ``*`` alone matches any host.
+    ``*.example.test`` cover the same set of hosts. ``*`` alone matches any host.
     """
     pattern = str(host_glob or "").strip().lower()
     candidate = str(host or "").strip().split(":")[0].split(",")[0].strip().lower()

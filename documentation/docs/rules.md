@@ -78,7 +78,7 @@ Validation mirrors `PUT /api/rules/{rid}`, each field is checked only when prese
 |----------|------|
 | `400 name required` | `name` present but empty |
 | `400 domain required` | `domain` present but empty |
-| `400 invalid domain` | `domain` fails `is_valid_host`, `*/` / `*.example.com` / `*.*/*` all pass |
+| `400 invalid domain` | `domain` fails `is_valid_host`, `*/` / `*.example.test` / `*.*/*` all pass |
 | `400 cannot change default domain` | `domain` present on the default group |
 | `409 group exists` | `name` collides with another group (`name` is `unique`) |
 | `404 not found` | no such group |
@@ -132,7 +132,7 @@ shadowed: /private/reports, /private/drafts
 
 The first line is what the gate would do with that host and path right now. The second appears only when the response carries a warning, and it names the rules that would never fire.
 
-The host is derived because a rule has no host of its own: the group's hostname, or `probe.<suffix>` for a `*.<suffix>` group, or `probe.example.com` for the default `*.*/*` group. That is sufficient to answer "which rule wins for this path in this group", which is the question the arrows exist for.
+The host is derived because a rule has no host of its own: the group's hostname, or `probe.<suffix>` for a `*.<suffix>` group, or `probe.example.test` for the default `*.*/*` group. That is sufficient to answer "which rule wins for this path in this group", which is the question the arrows exist for.
 
 `POST /api/dry-run` also reports `skipped_inactive`: the rules that matched the path and were passed over because they are switched off. "This resolves to the catch-all" and "this resolves to the catch-all *because the rule you are looking at is off*" are different facts, and the probe can now say which one it is.
 

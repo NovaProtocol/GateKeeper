@@ -312,7 +312,7 @@ def main() -> int:
         )
         page = context.new_page()
 
-        # ---------------------------------------------------------------- 1 --
+        # 1.
         print("\n1. THE CONTROL IS RENDERED AND IT IS NAMED")
         for path, expected in (("/manage/routing", 3), ("/manage/rules/10", 2)):
             page.goto(f"{BASE_URL}{path}", wait_until="networkidle")
@@ -338,7 +338,7 @@ def main() -> int:
                 all("Modal" in c["onclick"] or "test" in c["onclick"] for c in controls),
             )
 
-        # ---------------------------------------------------------------- 2 --
+        # 2.
         print("\n2. A REACHABLE DRAFT REPORTS SUCCESS")
         page.goto(f"{BASE_URL}/manage/routing", wait_until="networkidle")
         page.click('button[data-target="#addProxyModal"]')
@@ -399,7 +399,7 @@ def main() -> int:
             shadow[0]["text"] if shadow else "no shadowed span",
         )
 
-        # ---------------------------------------------------------------- 3 --
+        # 3.
         print("\n3. AN UNREACHABLE DRAFT REPORTS FAILURE")
         dead_port = _closed_port()
         page.fill("#proxy-upstream", "127.0.0.1")
@@ -466,7 +466,7 @@ def main() -> int:
             sent["body"]["path"] == "/private/reports",
         )
 
-        # ---------------------------------------------------------------- 4 --
+        # 4.
         print("\n4. THE 9c1e318 TABLE INVARIANT, ON BOTH TOUCHED TABLES")
         for path in ("/manage/routing", "/manage/rules/10"):
             page.goto(f"{BASE_URL}{path}", wait_until="networkidle")

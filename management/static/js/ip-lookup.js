@@ -38,11 +38,15 @@
   var ticker = null;
 
   function readCache() {
-    try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || {}; } catch (e) { return {}; }
+    var stored = {};
+    try { stored = JSON.parse(localStorage.getItem(CACHE_KEY)) || {}; }
+    catch (error) { void error; /* private mode or unreadable cache: start empty */ }
+    return stored;
   }
 
   function saveCache() {
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (e) { /* private mode, quota: live without it */ }
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); }
+    catch (error) { void error; /* private mode, quota: live without it */ }
   }
 
   function cached(ip) {

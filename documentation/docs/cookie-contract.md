@@ -1,6 +1,6 @@
 # Cookie Contract
 
-Three cookies share the apex domain (last two labels of host → `.example.com`).
+Three cookies share the apex domain (last two labels of host → `.example.test`).
 
 | Name | Value | Domain | Path | HttpOnly | SameSite | Secure | Max-Age |
 |------|-------|--------|------|----------|----------|--------|---------|
@@ -17,7 +17,7 @@ custom = create_custom_token(rid, expires_hours=12) # 12h, rid
 data = verify_access_token(token) # checks exp/aud/iss/signature + cid active via api
 ```
 
-- **Apex** `.example.com` covers `gatekeeper.example.com`, `portfolio.example.com`, etc. One login works everywhere (`SameSite=Lax`).
+- **Apex** `.example.test` covers `gatekeeper.example.test`, `portfolio.example.test`, etc. One login works everywhere (`SameSite=Lax`).
 - **Expiry**: the two visitor cookies take their lifetime from the `session_lifetime_hours` setting (`1..720`, default `12`), which is applied to the JWT `exp` **and** to the cookie `Max-Age` from a single read so the two can never disagree. `manage_session` is fixed at `8h` and does not follow that setting, because an admin session and a visitor session are different trust levels. Revocation is `codes.active=0` via `api:8002`; expired `jwt.ExpiredSignatureError` → `302 /login`.
 - Changing the setting does not retime a cookie that is already issued: existing visitors keep the lifetime they were given until they log in again.
 - **SameSite=Lax** allows top-level navigation across subdomains to carry cookies; iframe on same apex works, cross-site does not.

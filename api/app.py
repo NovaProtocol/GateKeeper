@@ -115,7 +115,7 @@ def _glob_to_like(pat: str) -> str:
 def _sample_host(domain: str) -> str:
     d = domain.split("/")[0].strip()
     if d in ("*.*", "*.*/*"):
-        return "foo.example.com"
+        return "foo.example.test"
     if d.startswith("*."):
         return "test." + d[2:]
     return d

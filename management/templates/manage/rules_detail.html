@@ -153,7 +153,7 @@ const _ruleCsrf="{{ csrf_token }}";
 const _ruleGroupDomain={{ (group.domain if group else '')|tojson }};
 function _ruleHost(){
   const d=(_ruleGroupDomain||'').split('/')[0];
-  if(!d||d==='*.*') return 'probe.example.com';
+  if(!d||d==='*.*') return 'probe.example.test';
   if(d.indexOf('*.')===0) return 'probe.'+d.slice(2);
   return d;
 }

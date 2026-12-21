@@ -15,7 +15,7 @@ The cases below are the ones that prove the disagreement is gone:
 The gateway loads its rule cache over HTTP from ``api:8002``, which is
 unreachable here (``API_HTTP_ADDR=http://api.invalid:8002``), so the cache is
 injected directly. It is module-scoped state, hence the autouse fixture that
-saves and restores it -- without that it leaks into every later test module.
+saves and restores it; without that it leaks into every later test module.
 """
 
 from __future__ import annotations

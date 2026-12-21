@@ -363,8 +363,8 @@ def test_no_service_keeps_a_private_copy_of_the_policy(relative: str) -> None:
 
     Both services apply :data:`shared.csp.SECURITY_HEADERS`; neither names a
     header value of its own. If a future edit reintroduces a literal here, the two
-    copies can drift again -- silently, because only the gateway's reaches a
-    browser -- and this test fails at that moment rather than after a deploy.
+    copies can drift again, silently, because only the gateway's reaches a
+    browser, and this test fails at that moment rather than after a deploy.
     """
     source = (BASE / relative).read_text()
 

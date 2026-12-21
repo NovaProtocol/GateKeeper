@@ -66,7 +66,7 @@ a host pattern and a path pattern that can be recombined:
 ```
 *.projectnova.download/robots.txt
 gatekeeper.projectnova.download/*
-*.example.com/legal/*
+*.example.test/legal/*
 ```
 
 | Token | Matches |
@@ -78,8 +78,8 @@ gatekeeper.projectnova.download/*
 Anchored at both ends: `/robots.txt` does not match `/robots.txt.bak`, and
 `/a/*` does not match `/ab`. Hosts compare case-insensitively and paths
 case-sensitively, which is the split the rule vocabulary already makes.
-`*.example.com` matches the bare `example.com` as well as any subdomain of it,
-mirroring `host_matches`, so a page and a rule that both name `*.example.com`
+`*.example.test` matches the bare `example.test` as well as any subdomain of it,
+mirroring `host_matches`, so a page and a rule that both name `*.example.test`
 cover the same set of hosts. `*` alone matches any host.
 
 The glob vocabulary is deliberately **not** the rules' vocabulary. A rule path is

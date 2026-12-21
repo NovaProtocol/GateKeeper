@@ -554,7 +554,7 @@ def main() -> int:
         )
         page = context.new_page()
 
-        # -- 1. Stat strip vs the old card, measured on the same page ---------- #
+        # 1. Stat strip vs the old card, measured on the same page
         print("\n" + "-" * 78)
         print("1. STAT STRIP HEIGHT vs THE OLD STAT CARDS (same page, same browser)")
         print("-" * 78)
@@ -588,7 +588,7 @@ def main() -> int:
             if strip["cardChrome"] != "rgba(0, 0, 0, 0)":
                 failures.append(f"{path}: the strip still paints a card background")
 
-        # -- 2. Width at the three named breakpoints --------------------------- #
+        # 2. Width at the three named breakpoints
         print("\n" + "-" * 78)
         print(
             "2. CONTENT WIDTH (the old container was "
@@ -649,7 +649,7 @@ def main() -> int:
                     failures.append(f"{path} @{width}px: {m['statCards']} .stat-card elements")
             print(f"{path:>28} {row[0]} {row[1]} {cards:>10}")
 
-        # -- 3. Table invariants on every table -------------------------------- #
+        # 3. Table invariants on every table
         print("\n" + "-" * 78)
         print("3. TABLE INVARIANT FROM 9c1e318, RE-ASSERTED ON EVERY TABLE TOUCHED")
         print("-" * 78)
@@ -705,7 +705,7 @@ def main() -> int:
                 if missing:
                     failures.append(f"{path}: controls without an accessible name: {missing}")
 
-        # -- 4. Sidebar: no dead links, no Warnings entry ---------------------- #
+        # 4. Sidebar: no dead links, no Warnings entry
         print("\n" + "-" * 78)
         print("4. SIDEBAR AFTER THE RENAME AND THE DELETION")
         print("-" * 78)
@@ -731,7 +731,7 @@ def main() -> int:
         if alias.status != 302 or alias.headers.get("location") != "/manage/audit":
             failures.append("/manage/monitoring is not a 302 to /manage/audit")
 
-        # -- 5. The banner appears only when there is something to say --------- #
+        # 5. The banner appears only when there is something to say
         print("\n" + "-" * 78)
         print("5. WARNING BANNER: ABSENT WHEN EMPTY, PRESENT WHEN NOT")
         print("-" * 78)
