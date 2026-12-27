@@ -16,8 +16,7 @@ from starlette.responses import Response
 # Production cache lifespans, in seconds. Tuning one is a one-line edit here
 # plus a redeploy; they are deliberately not env vars. `_HTML_MAX_AGE` is short
 # because this is the gateway: its HTML is a verdict about one visitor, not a
-# document. The documentation service uses 300 for its own HTML, which is built
-# once and changes on deploy.
+# document.
 _STATIC_MAX_AGE = 86400
 _HTML_MAX_AGE = 60
 _MISC_MAX_AGE = 3600

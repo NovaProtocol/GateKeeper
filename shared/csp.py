@@ -20,7 +20,8 @@ from typing import Any
 #: Everything the gated sites load: Bootstrap and Font Awesome as scripts and
 #: styles, Inter and JetBrains Mono from Google Fonts, the Cloudflare Web
 #: Analytics beacon as a script, and OpenStreetMap raster tiles as images for
-#: the audit map's Leaflet layer.
+#: the audit map's Leaflet layer. The design-language kit and shell script are
+#: served from this repository, so they need no host entry.
 #:
 #: jsdelivr appears in four directives because four different things arrive from
 #: it: Leaflet resolves its marker images relative to the script URL (`img-src`),
@@ -42,15 +43,14 @@ CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net "
     "https://stackpath.bootstrapcdn.com https://cdnjs.cloudflare.com "
-    "https://cdn.projectnova.download https://static.cloudflareinsights.com; "
+    "https://static.cloudflareinsights.com; "
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
     "https://stackpath.bootstrapcdn.com https://fonts.googleapis.com "
-    "https://cdnjs.cloudflare.com https://cdn.projectnova.download; "
+    "https://cdnjs.cloudflare.com; "
     "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com "
-    "https://cdn.jsdelivr.net https://cdn.projectnova.download; "
+    "https://cdn.jsdelivr.net; "
     "img-src 'self' data: https://cdn.jsdelivr.net "
     "https://fastapi.tiangolo.com "
-    "https://cdn.projectnova.download "
     "https://tile.openstreetmap.org https://*.tile.openstreetmap.org; "
     "connect-src 'self' https://api.github.com; "
     "frame-src 'self' https://*.projectnova.download "

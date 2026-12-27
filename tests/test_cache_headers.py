@@ -24,11 +24,9 @@ These tests cover:
 
 from __future__ import annotations
 
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
@@ -517,42 +515,6 @@ def test_a_custom_page_is_private_no_store(gateway_client: Any, publishing_upstr
     assert response.status_code == 200, response.text
     assert response.text == BODY
     assert response.headers["Cache-Control"] == "private, no-store"
-
-
-def test_the_docs_copy_follows_the_deployment_type() -> None:
-    """The documentation service is the authority for `/documentation/*`.
-
-    Production keeps a page's own header and fills a gap with the path class's
-    lifespan. Debug replaces anything shared-cacheable with `no-store`.
-    """
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "documentation"))
-    try:
-        import cache as docs_cache
-
-        def build(is_debug: bool) -> FastAPI:
-            app = FastAPI()
-
-            @app.get("/")
-            async def _index() -> PlainTextResponse:
-                return PlainTextResponse("docs", headers={"Cache-Control": UPSTREAM_CACHE})
-
-            @app.get("/plain")
-            async def _plain() -> PlainTextResponse:
-                return PlainTextResponse("docs")
-
-            app.add_middleware(docs_cache.CacheControlMiddleware, is_debug=is_debug)  # type: ignore[arg-type]
-            return app
-
-        with TestClient(build(False)) as client:
-            assert client.get("/").headers["Cache-Control"] == UPSTREAM_CACHE
-            expected = docs_cache._cache_control_for("/")
-            assert client.get("/plain").headers["Cache-Control"] == expected
-
-        with TestClient(build(True)) as client:
-            assert client.get("/").headers["Cache-Control"] == "no-store"
-            assert client.get("/plain").headers["Cache-Control"] == "no-store"
-    finally:
-        sys.path.pop(0)
 
 
 def test_the_gateway_module_exposes_the_helper() -> None:

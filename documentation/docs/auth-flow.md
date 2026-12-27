@@ -23,7 +23,7 @@ When it is on:
 - A request from a browser gets a themed `503` with `Retry-After: 300`; the same request with an `Accept` that wants JSON gets `503 {"detail": "maintenance mode"}` instead. The page is `shared/error_pages.py:render_maintenance_html`, the same document as every other gateway error, because an outage is the worst moment to make a visitor learn a second layout.
 - `maintenance_message` is rendered into it, escaped, and is the operator's own line. Blank means the page says nothing extra.
 - An audit row is written per refused request with `action` and `matched_action` both `maintenance_mode` and `rule_id` / `rule_group_id` / `code_id` null, so the switch is visible in the log it is explained by rather than invisible.
-- `/manage` and `/manage/login` on the gatekeeper host are **exempt**, and the rest of that host is not: `/documentation` on the same host still gets the `503`. Without the exemption a maintenance switch would also hide the page that turns it off, which is a foot-gun rather than a feature. The exemption is a host check and a path check together, matched on the hostname ignoring any port.
+- `/manage` and `/manage/login` on the gatekeeper host are **exempt**, and the rest of that host is not: another path on the same host still gets the `503`. Without the exemption a maintenance switch would also hide the page that turns it off, which is a foot-gun rather than a feature. The exemption is a host check and a path check together, matched on the hostname ignoring any port.
 - The API is untouched, so `X-Internal-Api-Key` callers still work. That is the escape hatch if the panel is ever unreachable for another reason.
 
 ### How it interacts with fail-closed

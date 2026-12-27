@@ -318,11 +318,9 @@ ACTION_LABELS = {
 
 #: Paths on **any** host that something other than the gateway's rule dispatch
 #: answers first, so a page for them is created and then never served. `/health`
-#: is a Caddy site-level `handle`, `/documentation/*` is GateKeeper's own Caddy
-#: handle (host-less, so it claims the path on every host), and the other two are
-#: literal auth-gateway routes registered ahead of the wildcard.
+#: is a Caddy site-level `handle`, and the other two are literal auth-gateway
+#: routes registered ahead of the wildcard.
 RESERVED_PAGE_PATHS = ("/health", "/api/authz/forward-auth", "/logout")
-RESERVED_PAGE_PREFIXES = ("/documentation",)
 
 #: Paths reserved only where the pattern can reach the panel. They are not on
 #: the list above because the same path on a project host belongs to that
@@ -363,16 +361,6 @@ def _page_reach_warning(pattern: str, apex: str = "") -> str:
             f"GateKeeper answers {path_glob} before a page is consulted, "
             "so this page will never be served."
         )
-    for prefix in RESERVED_PAGE_PREFIXES:
-        if (
-            path_glob == prefix
-            or path_glob.startswith(prefix + "/")
-            or path_glob.startswith(prefix + "*")
-        ):
-            return (
-                f"{prefix}/* is answered by GateKeeper's own Caddy on every host, "
-                "so this page will never be served."
-            )
     if apex and _is_manage_host(host_glob, apex):
         if path_glob in CONTROL_PLANE_ONLY_PATHS:
             return (

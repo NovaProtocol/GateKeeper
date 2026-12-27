@@ -20,7 +20,7 @@ custom_pages(id, pattern unique, body, content_type, active, display_order, crea
 Four tiers, and each one can only be reached if the one above it did not answer:
 
 ```
-1. GateKeeper's own control plane   /health, /documentation/*, login, /manage, /logout, /static
+1. GateKeeper's own control plane   /health, login, /manage, /logout, /static
 2. Custom page                      only when the governing rule's action is `none`
 3. Rule dispatch                    access_code / custom_password / deny / none
 4. Project route                    the upstream app
@@ -28,21 +28,18 @@ Four tiers, and each one can only be reached if the one above it did not answer:
 
 Tier 1 is not a denylist you configure; it is what the stack already does.
 `/health` is answered by Caddy's own site-level `handle` and never reaches the
-gateway at all. `/documentation/*` is GateKeeper's own Caddy handle, and because
-that handler carries no host matcher it claims that prefix on **every** host.
-`/api/authz/forward-auth` and `/logout` are literal gateway routes registered
-ahead of the wildcard. `/login` is different and worth knowing about: it is
-served by the wildcard proxy into the management service, so the gateway carries
-an explicit guard for it, a page can never answer `/login`, `/`, `/logout`,
-`/manage/*` or `/static/*` on the gatekeeper host or the apex, whatever its
-pattern says. `/static/*` is on that list because the panel's own stylesheet is
-served the same way the login page is: reserving `/login` but not the CSS it
-loads would leave the operator with a panel that answers and renders unstyled,
-which is a lockout by another route. The reserve is **host-scoped**: a project
-host's own `/static/*` is untouched, because the predicate is false for every
-non-manage host.
-`/robots.txt` on the gatekeeper host is **not** part of that guard and stays
-yours to intercept.
+gateway at all. `/api/authz/forward-auth` and `/logout` are literal gateway
+routes registered ahead of the wildcard. `/login` is different and worth knowing
+about: it is served by the wildcard proxy into the management service, so the
+gateway carries an explicit guard for it, a page can never answer `/login`, `/`,
+`/logout`, `/manage/*` or `/static/*` on the gatekeeper host or the apex,
+whatever its pattern says. `/static/*` is on that list because the panel's own
+stylesheet is served the same way the login page is: reserving `/login` but not
+the CSS it loads would leave the operator with a panel that answers and renders
+unstyled, which is a lockout by another route. The reserve is **host-scoped**: a
+project host's own `/static/*` is untouched, because the predicate is false for
+every non-manage host. `/robots.txt` on the gatekeeper host is **not** part of
+that guard and stays yours to intercept.
 
 Tiers 2 and 3 are the same decision, made in one place. A page is only considered
 inside the branch where the gate has already decided the request may pass, so a
@@ -64,9 +61,9 @@ One column, `host-glob/path-glob`, because a pattern is a URL shape rather than
 a host pattern and a path pattern that can be recombined:
 
 ```
-*.projectnova.download/robots.txt
-gatekeeper.projectnova.download/*
-*.example.test/legal/*
+*.example.test/robots.txt
+gatekeeper.example.test/*
+app.example.test/legal/*
 ```
 
 | Token | Matches |
@@ -160,14 +157,14 @@ it is saved rather than after a crawler fails to see it.
 Two other ways a page can be reachable-looking and dead, both of which the panel
 warns about in the row rather than refusing at the API:
 
-- the pattern targets `/health`, `/api/authz/forward-auth`, `/logout` or
-  `/documentation/*`, so something above the page answers first;
+- the pattern targets `/health`, `/api/authz/forward-auth` or `/logout`, so
+  something above the page answers first;
 - the pattern is malformed, or another page matches first at a lower priority.
 
 A third case is warned about only when the pattern's host half can name the panel
 or the apex, a pattern over `/`, `/login`, `/logout`, `/manage/*` or
 `/static/*` there is reserved by the control plane. The same path on a project
-host is not, so `portfolio.projectnova.download/static/*` is a legitimate page
+host is not, so `app.example.test/static/*` is a legitimate page
 and does not warn.
 
 ## Managing pages
@@ -228,16 +225,15 @@ panel would reject. See [Backup & Restore](backup.md).
 
 ## `/robots.txt`
 
-A single page with the pattern `*.projectnova.download/robots.txt` replaces the
-route Portfolio used to own. Because a page is served only on a `none` action,
-which hosts actually serve it is decided by their rule groups, not by the
-pattern:
+A single page with the pattern `*.example.test/robots.txt` replaces the route
+Portfolio used to own. Because a page is served only on a `none` action, which
+hosts actually serve it is decided by their rule groups, not by the pattern:
 
 | Host | Group's `/robots.txt` rule | Result |
 |------|---------------------------|--------|
-| `portfolio.projectnova.download` | `/robots.txt` → `none` | body |
-| `projectnova.download` (apex) | `/robots.txt` → `none` | body |
-| `gatekeeper.projectnova.download` | `/*` → `none` | body |
+| `portfolio.example.test` | `/robots.txt` → `none` | body |
+| `example.test` (apex) | `/robots.txt` → `none` | body |
+| `gatekeeper.example.test` | `/*` → `none` | body |
 | `github`, `water-billing-system`, `solver`, `melereview` | `/*` → `access_code` | `302` to login |
 
 The broad pattern is deliberate and needs no new rule: a host whose group does not
@@ -264,7 +260,6 @@ Portfolio's `noindex` signals, which remain exactly as they were:
 - the `<meta name="robots" content="noindex, nofollow">` in its base template.
 
 That is deliberate. The header is the primary mechanism precisely because
-middleware in the app cannot cover the separately-containerised documentation
-service, so removing it would quietly undo an earlier decision rather than tidy
-anything. A custom page cannot set `X-Robots-Tag` at all, see above, and is not
-a substitute for either signal.
+middleware in the app cannot cover every response path, so removing it would
+quietly undo an earlier decision rather than tidy anything. A custom page cannot
+set `X-Robots-Tag` at all, see above, and is not a substitute for either signal.

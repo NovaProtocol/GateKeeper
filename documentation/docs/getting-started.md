@@ -42,10 +42,10 @@ docker compose ps
 
 | URL | Purpose |
 |-----|---------|
-| `https://gatekeeper.projectnova.download/` | Login (`GET /`, `POST /`, `GET /login`) |
-| `https://gatekeeper.projectnova.download/manage/login` | Management login |
-| `https://gatekeeper.projectnova.download/api/authz/forward-auth` | GateKeeper gate (Caddy) |
-| `https://gatekeeper.projectnova.download/health` | Health probe |
+| `https://gatekeeper.example.test/` | Login (`GET /`, `POST /`, `GET /login`) |
+| `https://gatekeeper.example.test/manage/login` | Management login |
+| `https://gatekeeper.example.test/api/authz/forward-auth` | GateKeeper gate (Caddy) |
+| `https://gatekeeper.example.test/health` | Health probe |
 | `http://127.0.0.1:7000/health` | Local Caddy health |
 
 Login sets `gatekeeper_token` (`PyJWT HS256` apex, `HttpOnly`, `Lax`, `Secure`) with a lifetime of `session_lifetime_hours` (default 12, so `Max-Age=43200`). Management login sets `manage_session` (`8h` `Path /manage`). Per-rule `gatekeeper_custom_{id}` follows the same visitor setting.
@@ -74,6 +74,8 @@ One habit worth forming on day one: take an export from `/manage/backup` before 
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-SECRET_KEY=dev MANAGE_PASSWORD=dev DEPLOYMENT_TYPE=debug \
- python -m granian --interface asgi --host 127.0.0.1 --port 8001 auth-gateway.app:app
+cd auth-gateway
+PYTHONPATH=.. SECRET_KEY=dev-secret-key-at-least-32-characters \
+ MANAGE_PASSWORD=dev DEPLOYMENT_TYPE=debug \
+ ../.venv/bin/python -m granian --interface asgi --host 127.0.0.1 --port 8001 app:app
 ```

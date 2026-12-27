@@ -508,14 +508,15 @@ def test_the_mode_and_the_filters_travel_together(
 # --------------------------------------------------------------------------- #
 
 
-def test_the_page_loads_leaflet_from_the_already_allowed_cdn(
+def test_the_page_loads_leaflet_from_local_vendor_assets(
     manage_client: Any, fake_api: _FakeClient
 ) -> None:
-    """`script-src` already carries jsdelivr, so this needs no policy change."""
+    """Leaflet is served from `/static/vendor/` and covered by `'self'`."""
     html = _page(manage_client)
 
-    assert "cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" in html
-    assert "cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" in html
+    assert "/static/vendor/leaflet/1.9.4/leaflet.js" in html
+    assert "/static/vendor/leaflet/1.9.4/leaflet.css" in html
+    assert "cdn.jsdelivr.net" not in html
 
 
 def test_the_tile_host_is_in_the_page_and_in_the_csp_header(

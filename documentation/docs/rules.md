@@ -8,8 +8,8 @@ rules(group_id, path, action, custom_password_hash, custom_password_salt, displa
 Resolution and the unmatched-request decision live in `shared/gate.py`; both the `forward_auth` check and the wildcard proxy call it, so they cannot drift apart.
 
 - `display_order` decides priority, lower first. `*.*/*` default group is pinned bottom.
-- `domain` supports `*` prefix (`*.projectnova.download`).
-- `path` uses `/*` prefix match, and it is **exact** otherwise. `/documentation` matches only that one path; `/documentation/*` is what covers `/documentation/rules/`.
+- `domain` supports `*` prefix (`*.example.test`).
+- `path` uses `/*` prefix match, and it is **exact** otherwise. `/reports` matches only that one path; `/reports/*` is what covers `/reports/daily/`.
 - `action`: `access_code` (check cookie/magic link), `none` (allow), `custom_password` (per-rule password), `deny` (403).
 - `active`: whether the rule takes part in resolution at all. `true` on every rule that existed before the column arrived, and on everything the panel creates. An **inactive rule is skipped**: see [Deactivating a rule](#deactivating-a-rule).
 - `allow_ip`, `allow_time`, `rate_limit` are **reserved**: stored, not enforced on hot path.
@@ -126,7 +126,7 @@ Shadowing is still possible and still reported: `GET /api/warnings` reports `/*`
 The add and edit modals on a group's page have a **Test before saving** control beside Save. It sends the typed path, and a host derived from the group, to `/manage/rules/test`, which runs the keyless `POST /api/dry-run` against the **stored** rules. The verdict renders in the modal footer:
 
 ```
-gate: access_code via portfolio.projectnova.download · /private/*
+gate: access_code via portfolio.example.test · /private/*
 shadowed: /private/reports, /private/drafts
 ```
 

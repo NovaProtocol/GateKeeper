@@ -4,7 +4,7 @@ DB table `routes` drives the wildcard proxy in `auth-gateway`.
 
 | Column | Type | Notes |
 |--------|------|-------|
-| `host` | String(255) | exact host, e.g. `portfolio.projectnova.download` |
+| `host` | String(255) | exact host, e.g. `portfolio.example.test` |
 | `path` | String(1024) | prefix, default `/` |
 | `route_type` | `proxy` or `redirect` | |
 | `upstream` | String(255) | container:port for proxy |
@@ -12,7 +12,7 @@ DB table `routes` drives the wildcard proxy in `auth-gateway`.
 | `redirect_target` | String(1024) | URL for redirect |
 | `redirect_code` | Integer | 301, 302, 307, 308 |
 
-Longest `path` match wins for `host`. `projectnova.download /` → redirect to `https://portfolio.projectnova.download`.
+Longest `path` match wins for `host`. `example.test /` redirects to `https://portfolio.example.test`.
 
 ## Testing a saved route
 
@@ -64,8 +64,8 @@ The draft probe is key-gated exactly as the saved-route probe is, so it widens n
 
 A route whose `upstream` is a **container on this compose file** resolves through
 Docker's internal DNS and costs nothing. A route whose upstream is the *hostname of
-another machine*, meaning a name Tailscale publishes like `main-server`, costs a DNS
-lookup, and on this host that lookup used to take **four seconds**.
+another machine* costs a DNS lookup, and on a host with `systemd-resolved` and
+Tailscale MagicDNS in front of it that lookup once took **four seconds**.
 
 ### What was wrong
 
@@ -74,18 +74,18 @@ this host runs `systemd-resolved` with Tailscale MagicDNS in front of it. What i
 also copied was `options ndots:0`, and `ndots:0` tells glibc that **any** name is
 absolute and should be tried as written *first*.
 
-`main-server` is not a public name. So the resolver asked for `main-server.`, waited
-for the timeout, got `NXDOMAIN`, and only then tried the search domain,
-`main-server.ghoul-aldebaran.ts.net`, which answered immediately. The delay was a
-name that does not exist being asked for and waited on, every single request.
+The machine name is not a public name. So the resolver asked for `<host>.`, waited
+for the timeout, got `NXDOMAIN`, and only then tried the search domain, which
+answered immediately. The delay was a name that does not exist being asked for
+and waited on, every single request.
 
 Measured on the live stack, both forms, same container:
 
 | Query | Time |
 |---|---|
-| `main-server.ghoul-aldebaran.ts.net` | 0.001s |
-| `main-server` (with `ndots:0`) | 3.94s |
-| `main-server` (with `ndots:1`) | 0.000s |
+| `<host>.<search-domain>` | 0.001s |
+| `<host>` (with `ndots:0`) | 3.94s |
+| `<host>` (with `ndots:1`) | 0.000s |
 
 The fix is one line in `compose.yaml`:
 
@@ -98,7 +98,7 @@ The fix is one line in `compose.yaml`:
 `ndots:1` means "try the search domain first for a name with no dots", which is
 what the operator wrote the name to mean. Docker-internal names are unaffected:
 they are answered by Docker's resolver before the search list is consulted
-(verified: `gatekeeper_api` still resolves in 0.000s).
+(verified: a container name still resolves in 0.000s).
 
 ### Why it looks intermittent
 

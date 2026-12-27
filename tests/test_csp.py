@@ -300,7 +300,7 @@ def test_the_policy_still_carries_every_host_the_two_services_load() -> None:
         assert host in parsed["style-src"], host
     assert parsed["font-src"] == (
         "'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com "
-        "https://cdn.jsdelivr.net https://cdn.projectnova.download"
+        "https://cdn.jsdelivr.net"
     )
     assert parsed["frame-src"] == (
         "'self' https://*.projectnova.download https://portfolio.projectnova.download"

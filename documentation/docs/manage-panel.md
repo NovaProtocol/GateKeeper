@@ -37,7 +37,7 @@ Every entry resolves to a page below. There is no second navigation: the dashboa
 | `GET /manage/rules/{gid}` | Rules in group (▲/▼ reorder, real positions, `active` switch) |
 | `POST /manage/rules/test` | Ask the gate what it would do with the typed host and path, before the rule is saved |
 | `POST /manage/groups/{gid}/rules` | Create rule (`path`, `action`, `custom_password`), see `PUT /api/rules/{rid}` for edit |
-| `POST /manage/rules/{rid}/order` | Move rule up/down (`direction`); disabled on the catch-all, see `documentation/docs/rules.md` |
+| `POST /manage/rules/{rid}/order` | Move rule up/down (`direction`); disabled on the catch-all, see `rules.md` |
 | `POST /manage/rules/{rid}/edit` | Edit rule (`path`, `action`, `custom_password`) **and** the row's status switch (`active`), which posts to this same route |
 | `GET /manage/codes` | Codes list + create/edit, activate/deactivate, permanent delete, `?include_inactive=1` |
 | `GET /manage/logs` | Audit logs (filters host/ip/action/endpoint) |
@@ -92,7 +92,7 @@ The action cell of every row is a real table cell, `<td class="actions-cell"><di
 
 `.card` keeps `overflow: hidden` for its rounded corners, so every table sits inside a `.table-scroll` wrapper that scrolls it: `tabindex="0"`, `role="region"` and an `aria-label`, because an unfocusable scroll box is itself an accessibility defect. Without it the clipped columns are not merely off-screen but unreachable, the document does not scroll at all.
 
-`base.html` loads `manage.css` with `?v=5`; bump that when the stylesheet changes so a cached copy cannot make a correct deploy look broken.
+`base.html` loads `manage.css` with `?v=8`; bump that when the stylesheet changes so a cached copy cannot make a correct deploy look broken.
 
 Form controls use one `.input` class. At `971500b`, `logs.html` carried 5 inputs with the control styles written inline and `routing.html` 20 more `<input>`/`<select>` elements the same way, every one of them spelling out the same `background`/`border`/`border-radius`/`padding`/`color` by hand, so a padding tweak meant 25 edits and a miss was invisible. `.input` holds the shared declarations and the modifiers are written compound (`.input.input-mono`, `.input.input-dense`, `.input.input-cap-left` / `-right` for the two halves of a `host:port` pair) so they outrank both `.input` and `.form-group input`, which is what makes a modifier take effect on a control inside a form group. Layout stays inline where it describes the row rather than the control. The font is deliberately not set on `.input`: the routing controls already inherit it from `.form-group` and its `<select>`s relied on that, so setting it would have silently resized them.
 
@@ -165,7 +165,7 @@ The card below the form deletes every audit row older than `log_retention_days`.
 
 The map card holds an aggregation dropdown, a `prune` button and a `clear` button. The dropdown is a **GET form** (`?mode=`), so the view is a URL that can be bookmarked or shared and there is no client-side arithmetic to get wrong: the server counts and the browser draws. It offers `views` (requests), `visitors` (distinct addresses), `gated` (a code was presented) and `blocked` (the gate refused); an unknown value in the URL falls back to `views` rather than erroring, while the API itself refuses it with a `400` naming the accepted four.
 
-The map is Leaflet 1.9.4 from `cdn.jsdelivr.net`, which `script-src` and `style-src` already allow, and OpenStreetMap raster tiles, which arrive as `<img>` requests and therefore needed one CSP change: `img-src` gained `https://cdn.jsdelivr.net`, `https://tile.openstreetmap.org` and `https://*.tile.openstreetmap.org`. `cdn.jsdelivr.net` is in that list because Leaflet resolves its own default marker images relative to the script URL. No other directive changed.
+The map uses Leaflet 1.9.4 served from `/static/vendor/leaflet/1.9.4/` and OpenStreetMap raster tiles. Tiles arrive as `<img>` requests, so `img-src` allows `https://tile.openstreetmap.org` and `https://*.tile.openstreetmap.org`.
 
 A tile host missing from `img-src` is a silent break: the script loads, the container renders and every tile is refused with nothing on the page to say so. That is why the check in `tests/ui/check_audit_page.py` reads the served header and counts the tile responses in a real browser rather than trusting the page source.
 

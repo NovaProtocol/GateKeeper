@@ -1,0 +1,21 @@
+/* Canonical footer, same max-width, padding and type size on every site. */
+
+/* Same reason as the navbar: do not rely on the app's box-sizing reset. */
+.ui-footer,
+.ui-footer *,
+.ui-footer *::before,
+.ui-footer *::after { box-sizing: border-box; }
+
+.ui-footer { border-top: 1px solid var(--ui-outline); }
+.ui-footer__inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font: 400 12px/1.5 var(--ui-font-body);
+  color: var(--ui-on-surface-variant);
+}
+.ui-footer a { color: var(--ui-on-surface-variant); }

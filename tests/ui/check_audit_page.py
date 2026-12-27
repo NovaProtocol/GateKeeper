@@ -7,8 +7,8 @@ Three claims that only a browser can settle:
    exists, and every tile is refused by the browser with nothing visible. So this
    script records every console message and every failed response, counts the
    tile requests that succeeded, and asserts that no request was blocked by the
-   policy. Leaflet and its CSS come from a CDN `script-src`/`style-src` already
-   allow; the tiles are what gained the `img-src` entry.
+   policy. Leaflet and its CSS are served from local `/static/vendor/` assets
+   covered by `'self'`; the tiles are what needs the `img-src` entries.
 2. **the aggregation is honest on screen.** Markers are circles whose radius grew
    with the count (area, not length), and the mode in the URL is the mode the
    server counted with. The numbers under test come from real fixture rows served

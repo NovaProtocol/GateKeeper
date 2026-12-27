@@ -8,14 +8,14 @@
 | Framework | FastAPI modular, `shared/` + 3 services, not a Flask monolith |
 | Cookie | `PyJWT HS256` (`SECRET_KEY`, `iss=gatekeeper`, `aud=projectnova.download`, `exp` = `session_lifetime_hours`, default 12h) |
 | DB | SQLAlchemy 2 async, `aiosqlite` (SQLite WAL) or `aiomysql` (MySQL 8.4). File `gatekeeper.db` at `DB_DIR=/data` |
-| Docs | MkDocs Material 1.6.1 on `:8005`, FastAPI + granian, USER appuser |
-| Proxy | Caddy 2 on `:7000`, wildcard `*.projectnova.download` → `gatekeeper_auth:8001` → DB Route lookup |
+| Docs | MkDocs Material, built by GitHub Actions and published on GitHub Pages |
+| Proxy | Caddy 2 on `:7000`, wildcard hosts → `gatekeeper_auth:8001` → DB Route lookup |
 
-## 6-Service Topology
+## 5-Service Topology
 
 ```
 project/
-├── caddy/Caddyfile # :7000 wildcard, handle /health, /documentation/*, catch-all (no phpmyadmin)
+├── caddy/Caddyfile # :7000 wildcard, handle /health, catch-all to auth gateway
 ├── caddy/Dockerfile # caddy:2-alpine
 ├── shared/
 │ ├── config.py # pydantic-settings: SECRET_KEY, MANAGE_PASSWORD, DATABASE_URL, INTERNAL_API_KEY, DEPLOYMENT_TYPE, BACKUP_CODE
@@ -35,8 +35,8 @@ project/
 ├── auth-gateway/app.py # :8001, RequestID, ProxyFix, CSP, slowapi, wildcard proxy (net-api → api:8002, no DB)
 ├── api/app.py # :8002, lifespan create_all + migrations + seed (net-data sole writer)
 ├── management/app.py # :8003, Jinja2 + StaticFiles, /manage/* UI (net-api → api:8002, no DB)
-├── documentation/ # MkDocs site (this site)
-└── compose.yaml # 6 services (caddy, auth-gateway, api, management, mysql-db, documentation), gatekeeper_data + mysql_data
+├── documentation/ # MkDocs source for the GitHub Pages site (not a service)
+└── compose.yaml # 5 services (caddy, auth-gateway, api, management, mysql-db), gatekeeper_data + mysql_data
 ```
 
 ### Compose Services
@@ -48,11 +48,10 @@ project/
 | api | `api/Dockerfile` | 8002 | net-api (`internal:true`), net-data (`internal:true`), gatekeeper (owned), sole `shared/db.py` owner (`gatekeeper_data:/data` + `mysql_data`) |
 | management | `management/Dockerfile` | 8003 | default, net-api (`internal:true`), no `net-data`, no `shared/db.py` |
 | mysql-db | `mysql:8.4` | 3306 | net-data (`internal:true`) |
-| documentation | `documentation/Dockerfile` | 8005 | default |
 
 All healthchecks: `python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:<port>/health')"`.
 
-## Data Model (7 tables + settings)
+## Data Model (8 tables)
 
 | Table | Key columns |
 |-------|-------------|
@@ -62,7 +61,8 @@ All healthchecks: `python -c "import urllib.request; urllib.request.urlopen('htt
 | `codes` | `code unique, label, display_name, active, last_accessed` |
 | `custom_pages` | `pattern unique (host-glob/path-glob), body, content_type, active, display_order, created_at, updated_at` |
 | `settings` | `key PK, value, updated_at`. Keys the panel edits: `unmatched_action` (`access_code`/`deny`/`none`), `rate_limit_access_code_per_min` (1..1000), `session_lifetime_hours` (1..720), `maintenance_mode` (`true`/`false`), `maintenance_message` (≤200 chars), `log_retention_days` (7..3650), `geo_lookup_enabled` (`true`/`false`). The accepted values, defaults and fallback direction for each live in `shared/settings_spec.py`, which the API validator, both reader services and the manage form all read |
-| `audit_logs` | `ts, ip, host, path, action, code_id, rule_group_id, rule_id, method, status_code, attempted_code, country, latency_ms, request_id, user_agent, referer` |
+| `audit_logs` | `ts, ip, host, path, action, matched_action, code_id, rule_group_id, rule_id, method, status_code, attempted_code, country, latency_ms, request_id, user_agent, referer, accept_language, sec_ch_ua, sec_ch_ua_platform, cf_ray, query` |
+| `ip_geo` | `ip PK, data (JSON), country_code, latitude, longitude, queued_at, fetched_at, attempts, last_error, refresh_at` for address lookups and the lookup queue |
 
 `audit_logs.country` is a two-character code resolved from `CF-IPCountry` by `shared/geo.py`, or `NULL` when the header is absent, a Cloudflare sentinel, or not a country code. It is added to a live table by the guarded `ALTER TABLE ... ADD COLUMN` block in `api/app.py:_migrate_audit`, which also creates `ix_audit_logs_country`, and it is **never back-filled**: rows written before the column existed keep a `NULL` there, because the lookup's own answer is kept separately in `ip_geo` rather than written into the audit row. Country level only, from the header - the coordinates the map plots come from the lookup.
 
@@ -138,7 +138,7 @@ booted the newer schema.
 
 ### DB Init
 
-`api/app.py:lifespan` runs `create_all`, then `ALTER TABLE` migrations (try/except; `audit_logs` gains `method`, `status_code`, `attempted_code` and `country` plus their indexes, and a `country` index is created in the same pass as the column rather than the one after), seeds default `*.*/*` group (`/* → access_code`), public groups `gatekeeper.projectnova.download` + `projectnova.download` (`/* → none`), and `BACKUP_CODE` if set. Reseats `display_order` so `*.*/*` stays bottom. It then backfills the per-group catch-all invariant (`shared/rule_defaults.py`), seeds a `settings` row for every key the panel edits, and runs one audit-log retention sweep inside a guarded `try/except` so a boot never fails on housekeeping.
+`api/app.py:lifespan` runs `create_all`, then `ALTER TABLE` migrations (try/except; `audit_logs` gains `method`, `status_code`, `attempted_code` and `country` plus their indexes, and a `country` index is created in the same pass as the column rather than the one after), seeds the default `*.*/*` group (`/* → access_code`), the two public groups for the deployment apex and its gatekeeper host (`/* → none`), and `BACKUP_CODE` if set. Reseats `display_order` so `*.*/*` stays bottom. It then backfills the per-group catch-all invariant (`shared/rule_defaults.py`), seeds a `settings` row for every key the panel edits, and runs one audit-log retention sweep inside a guarded `try/except` so a boot never fails on housekeeping.
 
 ## Auth Flow (summary)
 
@@ -174,16 +174,11 @@ action other than `none`). It replaces a value that is not already `private` or
 the gate. The ungated pass-through is left untouched, which is what lets a
 project's `action == "none"` assets stay `public` and edge-cacheable.
 
-`/documentation/*` on the gateway's own hosts is the one path that bypasses
-`auth-gateway`: the gateway's `Caddyfile` matches that prefix for `gatekeeper.<apex>`,
-the apex and the in-network aliases, calls `forward_auth` and then proxies straight to
-`gatekeeper_documentation:8005` inside a `route` block, so the docs service's own
-`documentation/cache.py` is the authority for those responses. It carries the
-same precedence rule and the same lifespans, and the one deliberate difference is
-`_HTML_MAX_AGE`: `60` on the gateway, where HTML is a per-visitor verdict, and
-`300` on the docs service, where HTML is built once and changes on deploy. On every
-other host the prefix is not the gateway's to serve, and the request falls through to
-the catch-all so the owning project handles its own docs.
+The gateway's `Caddyfile` sends every request except `/health` to
+`auth-gateway`, so there is no separate docs service or path outside the gate.
+Documentation is published on GitHub Pages. `CacheControlMiddleware` and
+`enforce_private_cache_control` in `shared/middleware.py` decide caching for every
+response this stack serves.
 
 ## Security headers
 
@@ -212,13 +207,18 @@ it shows up as a diff in one file. Directive by directive:
 | Directive | Hosts | Why |
 |-----------|-------|-----|
 | `default-src` | `'self'` | the floor for anything not named below |
-| `script-src` | `'self'`, `cdn.jsdelivr.net`, `stackpath.bootstrapcdn.com`, `cdnjs.cloudflare.com`, `static.cloudflareinsights.com` | Bootstrap and Font Awesome, Leaflet, the Cloudflare Web Analytics beacon. `'unsafe-inline'` is required by the inline bootstrap script and the inline styles in the base template, and `'wasm-unsafe-eval'` lets a page compile a WebAssembly module without permitting JavaScript eval: the snake arena's ONNX runtime and the marimo editor both need it |
-| `style-src` | the same, plus `fonts.googleapis.com` | Bootstrap and Font Awesome stylesheets, the Google Fonts stylesheet |
-| `font-src` | `'self'`, `fonts.gstatic.com`, `cdnjs.cloudflare.com` | Inter and JetBrains Mono, Font Awesome's webfonts |
-| `img-src` | `'self'`, `data:`, `cdn.jsdelivr.net`, `tile.openstreetmap.org`, `*.tile.openstreetmap.org` | the audit map's raster tiles. jsdelivr is here because Leaflet resolves its own default marker images relative to the script URL, and `data:` because several templates embed small inline images |
-| `connect-src` | `'self'` | the pages use no `fetch`/`XHR`; every dynamic element is server-rendered or a form post |
-| `frame-src` | `'self'`, `*.projectnova.download`, `portfolio.projectnova.download` | the gateway serves gated project pages in an iframe on the landing page |
+| `script-src` | `'self'`, `cdn.jsdelivr.net`, `stackpath.bootstrapcdn.com`, `cdnjs.cloudflare.com`, `static.cloudflareinsights.com` | Bootstrap and third-party scripts loaded by gated sites, and the Cloudflare Web Analytics beacon. `'unsafe-inline'` is required by inline scripts, and `'wasm-unsafe-eval'` lets a page compile a WebAssembly module without permitting JavaScript eval: the snake arena's ONNX runtime and the marimo editor both need it |
+| `style-src` | the same, plus `fonts.googleapis.com` | third-party stylesheets and the Google Fonts stylesheet |
+| `font-src` | `'self'`, `fonts.gstatic.com`, `cdnjs.cloudflare.com`, `cdn.jsdelivr.net` | Inter and JetBrains Mono, third-party icon fonts, and MathQuill/MathJax webfonts |
+| `img-src` | `'self'`, `data:`, `cdn.jsdelivr.net`, `fastapi.tiangolo.com`, `tile.openstreetmap.org`, `*.tile.openstreetmap.org` | the audit map's raster tiles, Leaflet marker images, documentation images, and small inline images |
+| `connect-src` | `'self'`, `api.github.com` | API calls from pages, including MkDocs source cards on gated sites |
+| `frame-src` | `'self'`, `*.projectnova.download`, `portfolio.projectnova.download` | the gateway can frame gated project pages |
 | `frame-ancestors` | `'self'`, `portfolio.projectnova.download`, `*.projectnova.download` | who may frame these pages, the inverse of `frame-src` |
+
+The design-language kit, `shell.js`, Font Awesome and Leaflet are served from
+`/static/vendor/`, so they are covered by `'self'` and need no external host
+entry. Third-party hosts remain because other gated sites still load assets from
+them.
 
 The tile hosts are named in `img-src` and nowhere else, because tiles arrive as
 `<img>` elements through the Leaflet layer and no other directive has any use for
@@ -265,5 +265,4 @@ Caddy terminates TLS at Cloudflare Tunnel; after tunnel, traffic is plain HTTP o
 | 8001 | Auth Gateway |
 | 8002 | API (REST) |
 | 8003 | Management UI |
-| 8005 | Docs |
 | 3306 | MySQL (internal) |
