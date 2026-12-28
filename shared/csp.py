@@ -29,6 +29,9 @@ from typing import Any
 #: same way (`font-src`), and the kits are loaded as scripts and styles. It is
 #: listed per directive on purpose, so removing one shows up as its own diff.
 #:
+#: `data:` in `font-src` lets bundles carry their own inline fonts, such as the
+#: KaTeX faces in the review site's client CSS.
+#:
 #: `connect-src` names api.github.com because MkDocs renders a source card on
 #: every documentation page that fetches the repository's stars, forks and latest
 #: release from it. Without the host the card stays blank and each page logs a
@@ -47,7 +50,7 @@ CONTENT_SECURITY_POLICY = (
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
     "https://stackpath.bootstrapcdn.com https://fonts.googleapis.com "
     "https://cdnjs.cloudflare.com; "
-    "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com "
+    "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com "
     "https://cdn.jsdelivr.net; "
     "img-src 'self' data: https://cdn.jsdelivr.net "
     "https://fastapi.tiangolo.com "
