@@ -29,9 +29,9 @@ from typing import Any
 import pytest
 from sqlalchemy import select, text
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 #: `(country, ip, action, code_id, status)`, one row each. The first address
 #: appears twice so `visitors` has something to collapse, and the statuses are
@@ -121,7 +121,7 @@ async def _seed(rows: list[tuple[str | None, str, str, int | None, int]]) -> Non
 
 
 def _geo(client: Any, mode: str = "views", **params: str) -> dict[str, Any]:
-    r = client.get("/api/logs/geo", params={"mode": mode, **params})
+    r = client.get("/api/logs/geo", params={"mode": mode, **params}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -185,13 +185,13 @@ def test_blocked_counts_only_the_refusals(client: Any, geo_rows: None) -> None:
 
 
 def test_the_default_mode_is_views(client: Any, geo_rows: None) -> None:
-    r = client.get("/api/logs/geo")
+    r = client.get("/api/logs/geo", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     assert r.json()["total"] == _geo(client, "views")["total"]
 
 
 def test_an_unknown_mode_is_refused_with_the_accepted_list(client: Any, geo_rows: None) -> None:
-    r = client.get("/api/logs/geo", params={"mode": "heatmap"})
+    r = client.get("/api/logs/geo", params={"mode": "heatmap"}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
     for mode in ("views", "visitors", "gated", "blocked"):
         assert mode in r.json()["detail"]
@@ -201,7 +201,7 @@ def test_a_mode_is_case_insensitive_through_the_page_but_not_the_api(
     client: Any, geo_rows: None
 ) -> None:
     """The API is explicit; the page normalizes before calling it."""
-    assert client.get("/api/logs/geo", params={"mode": "VIEWS"}).status_code == 400
+    assert client.get("/api/logs/geo", params={"mode": "VIEWS"}, headers=API_KEY_HEADERS).status_code == 400
 
 
 # --------------------------------------------------------------------------- #
@@ -424,7 +424,7 @@ def test_a_time_window_excludes_the_rows_outside_it(client: Any, geo_rows: None)
 
 
 def _ingest(client: Any, payload: dict[str, Any]) -> Any:
-    return client.post("/api/logs", json=payload, headers=INTERNAL_KEY_HEADERS)
+    return client.post("/api/logs", json=payload, headers=API_KEY_HEADERS)
 
 
 def _stored_country(host: str) -> str | None:
@@ -592,7 +592,7 @@ def test_an_ingested_address_without_a_lookup_is_counted_as_unplotted(
 
 def test_the_log_listing_carries_the_country(client: Any, clean_logs: None) -> None:
     _ingest(client, {"host": "listed.test", "path": "/", "country": "DE"})
-    r = client.get("/api/logs", params={"host": "listed.test"})
+    r = client.get("/api/logs", params={"host": "listed.test"}, headers=API_KEY_HEADERS)
     assert r.status_code == 200
     assert r.json()[0]["country"] == "DE"
 
@@ -601,5 +601,5 @@ def test_the_log_listing_reports_null_for_a_row_without_one(
     client: Any, clean_logs: None
 ) -> None:
     _ingest(client, {"host": "listed-null.test", "path": "/"})
-    r = client.get("/api/logs", params={"host": "listed-null.test"})
+    r = client.get("/api/logs", params={"host": "listed-null.test"}, headers=API_KEY_HEADERS)
     assert r.json()[0]["country"] is None

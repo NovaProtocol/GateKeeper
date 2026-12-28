@@ -28,6 +28,8 @@ networks: [default, net-api (internal), net-data (internal), gatekeeper, cloudfl
 
 Every service except Caddy listens only on an internal network. Caddy is the only published port and binds it to loopback: `127.0.0.1:7000:7000`.
 
+The compose environment carries `MANAGE_PASSWORD` for login and API authentication, with no separate internal API key variable. Every `/api/*` request authenticates with a key derived at call time as the standard base64 of UTF-8 `MANAGE_PASSWORD`; the API fails closed when it is empty. The gateway proxies `/api/*` on the manage hosts to `gatekeeper_api:8002` before gate and maintenance checks, while `/api/authz/forward-auth` stays gateway internal. The environment panel reports API auth configured from `MANAGE_PASSWORD` presence only.
+
 Healthchecks use `python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:<port>/health', timeout=5)"` on the service port. The MySQL container uses `mysqladmin ping`.
 
 ## Build and run

@@ -21,9 +21,9 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 
 def _unique_code() -> str:
@@ -33,19 +33,19 @@ def _unique_code() -> str:
 def _create(client, **extra: Any) -> dict:
     payload = {"code": _unique_code(), "label": "codes-test"}
     payload.update(extra)
-    r = client.post("/api/codes", json=payload, headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/codes", json=payload, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()
 
 
 def _list(client, **params: Any) -> list[dict]:
-    r = client.get("/api/codes", params=params or None)
+    r = client.get("/api/codes", params=params or None, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()
 
 
 def _get(client, cid: int) -> dict:
-    r = client.get(f"/api/codes/{cid}")
+    r = client.get(f"/api/codes/{cid}", headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -62,23 +62,23 @@ def _restore_default_group(client):
     leaves the default group renamed or a catch-all flag moved would leak into
     later modules.
     """
-    groups = client.get("/api/groups").json()
+    groups = client.get("/api/groups", headers=API_KEY_HEADERS).json()
     default = next(g for g in groups if g["is_default"])
     original_name = default["name"]
     yield
-    default = next(g for g in client.get("/api/groups").json() if g["is_default"])
+    default = next(g for g in client.get("/api/groups", headers=API_KEY_HEADERS).json() if g["is_default"])
     if default["name"] != original_name:
         client.put(
             f"/api/groups/{default['id']}",
             json={"name": original_name},
-            headers=INTERNAL_KEY_HEADERS,
+            headers=API_KEY_HEADERS,
         )
-    for row in client.get(f"/api/groups/{default['id']}/rules").json():
+    for row in client.get(f"/api/groups/{default['id']}/rules", headers=API_KEY_HEADERS).json():
         if row["path"] == "/*" and not row["is_default"]:
             client.put(
                 f"/api/rules/{row['id']}",
                 json={"action": "access_code"},
-                headers=INTERNAL_KEY_HEADERS,
+                headers=API_KEY_HEADERS,
             )
 
 
@@ -95,7 +95,7 @@ def test_new_codes_are_active_and_listed(client) -> None:
 def test_inactive_codes_are_hidden_unless_asked_for(client) -> None:
     created = _create(client)
     code = created["code"]
-    revoked = client.post(f"/api/codes/{created['id']}/revoke", headers=INTERNAL_KEY_HEADERS)
+    revoked = client.post(f"/api/codes/{created['id']}/revoke", headers=API_KEY_HEADERS)
     assert revoked.status_code == 200
 
     assert code not in _names(_list(client)), "the default list hides inactive codes"
@@ -105,7 +105,7 @@ def test_inactive_codes_are_hidden_unless_asked_for(client) -> None:
 
 def test_include_inactive_accepts_the_variants_a_client_might_send(client) -> None:
     created = _create(client)
-    client.post(f"/api/codes/{created['id']}/revoke", headers=INTERNAL_KEY_HEADERS)
+    client.post(f"/api/codes/{created['id']}/revoke", headers=API_KEY_HEADERS)
 
     for value in ("true", "True", "1", "yes", True, 1):
         rows = _list(client, include_inactive=value)
@@ -130,14 +130,14 @@ def test_put_accepts_active_false_and_true(client) -> None:
     created = _create(client)
 
     r = client.put(
-        f"/api/codes/{created['id']}", json={"active": False}, headers=INTERNAL_KEY_HEADERS
+        f"/api/codes/{created['id']}", json={"active": False}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 200, r.text
     assert r.json()["active"] is False
     assert _get(client, created["id"])["active"] is False
 
     r = client.put(
-        f"/api/codes/{created['id']}", json={"active": True}, headers=INTERNAL_KEY_HEADERS
+        f"/api/codes/{created['id']}", json={"active": True}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 200, r.text
     assert r.json()["active"] is True
@@ -147,7 +147,7 @@ def test_put_accepts_the_string_spellings_a_form_sends(client) -> None:
     created = _create(client)
     for raw, expected in (("false", False), ("0", False), ("true", True), ("1", True)):
         r = client.put(
-            f"/api/codes/{created['id']}", json={"active": raw}, headers=INTERNAL_KEY_HEADERS
+            f"/api/codes/{created['id']}", json={"active": raw}, headers=API_KEY_HEADERS
         )
         assert r.status_code == 200, f"{raw!r} -> {r.status_code} {r.text}"
         assert r.json()["active"] is expected, raw
@@ -158,7 +158,7 @@ def test_put_refuses_a_nonsense_active_value(client) -> None:
     r = client.put(
         f"/api/codes/{created['id']}",
         json={"active": "maybe"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "active must be true or false"
@@ -168,8 +168,8 @@ def test_put_refuses_a_nonsense_active_value(client) -> None:
 def test_deactivating_and_reactivating_leaves_the_row_alone(client) -> None:
     """Reversible by design: the same id comes back, so history keeps meaning."""
     created = _create(client)
-    client.put(f"/api/codes/{created['id']}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
-    client.put(f"/api/codes/{created['id']}", json={"active": True}, headers=INTERNAL_KEY_HEADERS)
+    client.put(f"/api/codes/{created['id']}", json={"active": False}, headers=API_KEY_HEADERS)
+    client.put(f"/api/codes/{created['id']}", json={"active": True}, headers=API_KEY_HEADERS)
 
     assert _get(client, created["id"])["code"] == created["code"]
 
@@ -179,7 +179,7 @@ def test_active_updates_beside_a_label_change(client) -> None:
     r = client.put(
         f"/api/codes/{created['id']}",
         json={"active": False, "label": "renamed"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -187,7 +187,7 @@ def test_active_updates_beside_a_label_change(client) -> None:
     assert body["label"] == "renamed"
 
 
-def test_activation_still_requires_the_internal_key(client) -> None:
+def test_activation_still_requires_the_api_key(client) -> None:
     created = _create(client)
     r = client.put(f"/api/codes/{created['id']}", json={"active": False})
     assert r.status_code == 401
@@ -212,13 +212,13 @@ def _insert_log(client, **extra: Any) -> int:
         "action": "auth_success",
     }
     payload.update(extra)
-    r = client.post("/api/logs", json=payload, headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/logs", json=payload, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
 
 def _log(client, log_id: int) -> dict:
-    rows = client.get("/api/logs", params={"per_page": 100}).json()
+    rows = client.get("/api/logs", params={"per_page": 100}, headers=API_KEY_HEADERS).json()
     match = next((row for row in rows if row["id"] == log_id), None)
     assert match is not None, f"audit row {log_id} disappeared"
     return match
@@ -227,11 +227,11 @@ def _log(client, log_id: int) -> dict:
 def test_delete_removes_the_row_entirely(client) -> None:
     created = _create(client)
 
-    r = client.delete(f"/api/codes/{created['id']}", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is True
 
-    assert client.get(f"/api/codes/{created['id']}").status_code == 404
+    assert client.get(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS).status_code == 404
     assert created["code"] not in _names(_list(client, include_inactive="true"))
 
 
@@ -241,7 +241,7 @@ def test_delete_nulls_the_audit_reference_and_keeps_the_row(client) -> None:
     log_id = _insert_log(client, code_id=created["id"])
     assert _log(client, log_id)["code_id"] == created["id"]
 
-    r = client.delete(f"/api/codes/{created['id']}", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["detached_logs"] >= 1
 
@@ -257,51 +257,51 @@ def test_delete_leaves_other_codes_audit_rows_alone(client) -> None:
     kept_log = _insert_log(client, code_id=kept["id"])
     _insert_log(client, code_id=doomed["id"])
 
-    removed = client.delete(f"/api/codes/{doomed['id']}", headers=INTERNAL_KEY_HEADERS)
+    removed = client.delete(f"/api/codes/{doomed['id']}", headers=API_KEY_HEADERS)
     assert removed.status_code == 200
     assert _log(client, kept_log)["code_id"] == kept["id"]
 
 
 def test_delete_reports_no_detached_logs_when_there_are_none(client) -> None:
     created = _create(client)
-    r = client.delete(f"/api/codes/{created['id']}", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["detached_logs"] == 0
 
 
 def test_delete_of_an_unknown_code_is_404(client) -> None:
-    r = client.delete("/api/codes/9999999", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete("/api/codes/9999999", headers=API_KEY_HEADERS)
     assert r.status_code == 404
 
 
-def test_delete_requires_the_internal_key(client) -> None:
+def test_delete_requires_the_api_key(client) -> None:
     created = _create(client)
     r = client.delete(f"/api/codes/{created['id']}")
     assert r.status_code == 401
-    assert client.get(f"/api/codes/{created['id']}").status_code == 200
+    assert client.get(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS).status_code == 200
 
 
 def test_delete_works_on_an_inactive_code(client) -> None:
     """Deactivating first is the normal flow, so delete must not require active."""
     created = _create(client)
-    client.put(f"/api/codes/{created['id']}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    client.put(f"/api/codes/{created['id']}", json={"active": False}, headers=API_KEY_HEADERS)
 
-    r = client.delete(f"/api/codes/{created['id']}", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
-    assert client.get(f"/api/codes/{created['id']}").status_code == 404
+    assert client.get(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS).status_code == 404
 
 
 def test_revoking_then_reactivating_still_works(client) -> None:
     """The old kill switch stays, and is still reversible through `PUT`."""
     created = _create(client)
     assert (
-        client.post(f"/api/codes/{created['id']}/revoke", headers=INTERNAL_KEY_HEADERS).status_code
+        client.post(f"/api/codes/{created['id']}/revoke", headers=API_KEY_HEADERS).status_code
         == 200
     )
     assert _get(client, created["id"])["active"] is False
 
     r = client.put(
-        f"/api/codes/{created['id']}", json={"active": True}, headers=INTERNAL_KEY_HEADERS
+        f"/api/codes/{created['id']}", json={"active": True}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 200
     assert r.json()["active"] is True

@@ -726,7 +726,7 @@ def test_clear_with_the_right_word_relays_exactly_one_delete(
     deletes = fake_api.by_method("DELETE")
     assert len(deletes) == 1
     assert deletes[0][1] == f"{API}/api/logs/clear"
-    assert deletes[0][3]["headers"]["X-Internal-Api-Key"]
+    assert deletes[0][3]["headers"]["X-API-Key"]
 
 
 def test_clear_reports_what_it_did(manage_client: Any, fake_api: _FakeClient) -> None:

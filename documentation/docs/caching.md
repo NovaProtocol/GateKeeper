@@ -20,7 +20,7 @@ A response may be `public`-cacheable only when the path is ungated (the gate res
 
 `CacheControlMiddleware.dispatch` decides in this order:
 
-1. **Control-plane paths are forced.** `/api/`, `/manage`, `/login`, `/logout` and `/api/authz/` get `private, no-store` in both modes, whatever the upstream sent.
+1. **Control-plane paths are forced.** `/api/`, `/manage`, `/login`, `/logout` and `/api/authz/` get `private, no-store` in both modes, whatever the upstream sent. The public `/api/*` proxy on manage hosts follows the same `/api/` rule.
 2. **Debug caches nothing.** With `DEPLOYMENT_TYPE=debug`, a response without `private` or `no-store` is replaced with `no-store`. A response that already forbids storage is kept verbatim.
 3. **Production keeps an existing header.** If the response carries `Cache-Control`, it is left unchanged.
 4. **Production fills a gap.** Only a response without `Cache-Control` gets the path class's lifespan.

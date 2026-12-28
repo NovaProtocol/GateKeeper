@@ -18,6 +18,7 @@ import pytest
 
 import management.app as management_app
 from shared.jwt import create_manage_token
+from tests.conftest import TEST_API_KEY
 
 CSRF = "test-csrf-token"
 ORIGIN = "http://testserver"
@@ -145,7 +146,7 @@ def test_group_edit_proxies_put_to_api(manage_client, fake_api: _FakeClient) -> 
     method, url, payload, kwargs = fake_api.calls[0]
     assert (method, url) == ("PUT", "http://api:8002/api/groups/10")
     assert payload == {"name": "renamed", "domain": "renamed.test"}
-    assert kwargs["headers"]["X-Internal-Api-Key"] == "test-internal-api-key"
+    assert kwargs["headers"]["X-API-Key"] == TEST_API_KEY
 
 
 def test_group_edit_default_group_sends_name_only(manage_client, fake_api: _FakeClient) -> None:

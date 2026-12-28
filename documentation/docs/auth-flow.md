@@ -2,6 +2,18 @@
 
 `GET /api/authz/forward-auth` is Caddy's `GateKeeper gate` check. Caddy sends `X-Forwarded-Uri`, `X-Forwarded-Host`, `X-Forwarded-Proto`; GateKeeper answers `200` or `302`. Apps never check tokens themselves.
 
+## API Authentication
+
+Every `/api/*` route and method on `api:8002` requires an API key. The key is the standard base64 encoding of the UTF-8 `MANAGE_PASSWORD` value, derived in memory at call time and never decoded. The API compares it with `secrets.compare_digest` and fails closed when `MANAGE_PASSWORD` is empty.
+
+- Primary header: `X-API-Key: <base64 key>`.
+- Also accepted: `Authorization: Bearer <base64 key>` and the legacy `X-Internal-Api-Key: <base64 key>` carrying that same base64 value.
+- The plaintext `MANAGE_PASSWORD` and gate access codes are not API keys. Manual `POST /manage/login` is unchanged and still uses the plaintext form password.
+- The API never logs, stores or returns the plaintext password or key. `/health` stays public.
+- `shared/api_client.headers()` computes the key from configuration at call time and sends `X-API-Key`; management, the auth gateway and API audit/cache calls all use it. There is no separate internal API key setting.
+
+On the manage hosts (`gatekeeper`, `gatekeeper.projectnova.download`, the apex, `localhost`, `127.0.0.1`), `auth-gateway` proxies `/api/*` to `gatekeeper_api:8002` before caches, maintenance and gate rules, forwarding the request body, query string and auth headers. `/api/authz/forward-auth` is excluded and stays gateway internal. `/api` is part of the control-plane reserve so custom pages cannot shadow it. A project host's `/api/*` keeps its own rule and route behavior.
+
 ```
 Request → Caddy GateKeeper gate → Auth Gateway /api/authz/forward-auth
  ├─ maintenance_mode on (non-manage host) → 503 themed page
@@ -24,7 +36,7 @@ When it is on:
 - `maintenance_message` is rendered into it, escaped, and is the operator's own line. Blank means the page says nothing extra.
 - An audit row is written per refused request with `action` and `matched_action` both `maintenance_mode` and `rule_id` / `rule_group_id` / `code_id` null, so the switch is visible in the log it is explained by rather than invisible.
 - `/manage` and `/manage/login` on the gatekeeper host are **exempt**, and the rest of that host is not: another path on the same host still gets the `503`. Without the exemption a maintenance switch would also hide the page that turns it off, which is a foot-gun rather than a feature. The exemption is a host check and a path check together, matched on the hostname ignoring any port.
-- The API is untouched, so `X-Internal-Api-Key` callers still work. That is the escape hatch if the panel is ever unreachable for another reason.
+- The public API on the manage hosts is proxied before the maintenance check, so API key callers still work. That is the escape hatch if the panel is ever unreachable for another reason.
 
 ### How it interacts with fail-closed
 
@@ -47,15 +59,15 @@ Turning the switch off restores the previous behaviour exactly, because nothing 
 | Group matched the host, no rule matched the path | **Always** redirect to login. Never governed by a setting. Every group is meant to end in a `/*` catch-all, so this state means that invariant is broken, and a setting must not be able to turn a config fault into an open proxy. |
 | No group matched the host | `settings` `unmatched_action`, one of `access_code` (default) / `deny` / `none` |
 
-When the action is `none`, one more step runs before the route lookup: a matching [custom page](custom-pages.md) is served from the gateway itself. The check lives **inside** the `none` branch, so it never runs for `access_code`, `custom_password` or `deny`, a page cannot open a gate that was closed, and the paths that gate were not otherwise touched. Only `GET` and `HEAD` are served, and GateKeeper's own control plane (`/login`, `/`, `/logout`, `/manage/*` and `/static/*` on the gatekeeper host and the apex) is answered by the gate whatever a pattern says. `/static/*` is included because the panel's own stylesheet is served through the same wildcard proxy as its pages: reserving the pages but not the asset would leave the panel reachable and unstyled. The reserve is host-scoped, so a project host's `/static/*` is unaffected.
+When the action is `none`, one more step runs before the route lookup: a matching [custom page](custom-pages.md) is served from the gateway itself. The check lives **inside** the `none` branch, so it never runs for `access_code`, `custom_password` or `deny`, a page cannot open a gate that was closed, and the paths that gate were not otherwise touched. Only `GET` and `HEAD` are served, and GateKeeper's own control plane (`/login`, `/`, `/logout`, `/manage/*`, `/static/*` and `/api/*` on the manage hosts and the apex) is answered by the gate whatever a pattern says. `/static/*` is included because the panel's own stylesheet is served through the same wildcard proxy as its pages: reserving the pages but not the asset would leave the panel reachable and unstyled. The reserve is host-scoped, so a project host's `/static/*` is unaffected.
 
 The seeded default group's domain is `*.*/*`, which `host_matches` treats as "any host", so in a healthy database no request reaches the third row. Reaching it means the default group is missing or its `domain` no longer matches everything, which is why the setting exists as a backstop rather than as everyday policy.
 
 `unmatched_action` reuses the rule vocabulary. `access_code` redirects to login (matching what `forward_auth` already did), `deny` returns the themed `403`, and `none` proxies without auth, which was the pre-existing behaviour, now explicit, named, and greppable rather than an `if rule is None: pass` branch nobody could see. On a fallback the audit row carries `matched_action` = the setting value with `rule_id`/`rule_group_id` null, so a fallback is distinguishable from a policy that allowed the request.
 
-`auth-gateway` reads the setting through a 60s-cached `GET /api/settings/unmatched_action` (`X-Internal-Api-Key` on `net-api`); any error falls back to `access_code`, and that fallback is cached too, so a settings outage makes the gateway stricter rather than slower. Every value it does read is passed through `shared/settings_spec.py:read_value()` first, so a row edited by hand or restored from an older file cannot be acted on unless the panel's own validation would accept it.
+`auth-gateway` reads the setting through a 60s-cached `GET /api/settings/unmatched_action` (`X-API-Key` derived from `MANAGE_PASSWORD` on `net-api`); any error falls back to `access_code`, and that fallback is cached too, so a settings outage makes the gateway stricter rather than slower. Every value it does read is passed through `shared/settings_spec.py:read_value()` first, so a row edited by hand or restored from an older file cannot be acted on unless the panel's own validation would accept it.
 
-`CACHE_TTL=5s` in-memory under `asyncio.Lock`, auth-gateway loads `Route`+`RuleGroup` via `GET http://api:8002/api/routes|groups|rules` (`X-Internal-Api-Key` on `net-api` `internal:true`), `api:8002` is sole `shared/db.py` owner (`net-data`). All auth paths audit via `BackgroundTasks → POST http://api:8002/api/logs` (`X-Internal-Api-Key`, `internal:true`); on failure keep stale cache / drop audit, no direct DB fallback in `auth-gateway`.
+`CACHE_TTL=5s` in-memory under `asyncio.Lock`, auth-gateway loads `Route`+`RuleGroup` via `GET http://api:8002/api/routes|groups|rules` (`X-API-Key` derived from `MANAGE_PASSWORD` on `net-api` `internal:true`), `api:8002` is sole `shared/db.py` owner (`net-data`). All auth paths audit via `BackgroundTasks → POST http://api:8002/api/logs` (`X-API-Key`, `internal:true`); on failure keep stale cache / drop audit, no direct DB fallback in `auth-gateway`.
 
 ## Cookie
 
@@ -103,7 +115,7 @@ The gateway reads it once per request, gated by the `geo_lookup_enabled` setting
 
 ## Rate Limit (access_code tries/min)
 
-`settings` `rate_limit_access_code_per_min` (default 5) enforced per-IP in `auth-gateway` via `POST /api/auth/check-rate-limit {ip}` on `api:8002` (`internal:true` `X-Internal-Api-Key`), counts `audit_logs` last 60s. On deny → `429`.
+`settings` `rate_limit_access_code_per_min` (default 5) enforced per-IP in `auth-gateway` via `POST /api/auth/check-rate-limit {ip}` on `api:8002` (`internal:true` `X-API-Key`), counts `audit_logs` last 60s. On deny → `429`.
 
 ## Login
 

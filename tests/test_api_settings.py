@@ -22,9 +22,9 @@ from typing import Any
 import pytest
 from sqlalchemy import select, text
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 #: Every key the manage panel writes, with a value that must be refused.
 INVALID_VALUES = [
@@ -59,7 +59,7 @@ VALID_VALUES = [
 
 
 def _put(client: Any, key: str, value: Any) -> Any:
-    return client.put(f"/api/settings/{key}", json={"value": value}, headers=INTERNAL_KEY_HEADERS)
+    return client.put(f"/api/settings/{key}", json={"value": value}, headers=API_KEY_HEADERS)
 
 
 # --------------------------------------------------------------------------- #
@@ -67,7 +67,7 @@ def _put(client: Any, key: str, value: Any) -> Any:
 # --------------------------------------------------------------------------- #
 
 
-def test_settings_page_requires_the_internal_key(client: Any) -> None:
+def test_settings_page_requires_the_api_key(client: Any) -> None:
     r = client.put("/api/settings/unmatched_action", json={"value": "deny"})
     assert r.status_code == 401
 
@@ -83,11 +83,11 @@ def test_an_invalid_value_is_refused(client: Any, key: str, value: str, message:
 def test_a_refused_value_is_not_stored(client: Any) -> None:
     """The refusal has to be a refusal, not a rejection followed by a write."""
     _put(client, "unmatched_action", "access_code")
-    before = client.get("/api/settings/unmatched_action").json()["value"]
+    before = client.get("/api/settings/unmatched_action", headers=API_KEY_HEADERS).json()["value"]
 
     refused = _put(client, "unmatched_action", "allow")
 
-    after = client.get("/api/settings/unmatched_action").json()["value"]
+    after = client.get("/api/settings/unmatched_action", headers=API_KEY_HEADERS).json()["value"]
     assert refused.status_code == 400
     assert after == before == "access_code"
 
@@ -98,7 +98,7 @@ def test_a_valid_value_is_stored_normalized(client: Any, key: str, value: str, s
 
     assert r.status_code == 200
     assert r.json()["value"] == stored
-    assert client.get(f"/api/settings/{key}").json()["value"] == stored
+    assert client.get(f"/api/settings/{key}", headers=API_KEY_HEADERS).json()["value"] == stored
 
 
 def test_an_unknown_key_is_still_stored_unvalidated(client: Any) -> None:
@@ -106,11 +106,11 @@ def test_an_unknown_key_is_still_stored_unvalidated(client: Any) -> None:
     r = _put(client, "some_future_key", "anything at all")
 
     assert r.status_code == 200
-    assert client.get("/api/settings/some_future_key").json()["value"] == "anything at all"
+    assert client.get("/api/settings/some_future_key", headers=API_KEY_HEADERS).json()["value"] == "anything at all"
 
 
 def test_a_missing_value_is_refused(client: Any) -> None:
-    r = client.put("/api/settings/session_lifetime_hours", json={}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put("/api/settings/session_lifetime_hours", json={}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
 
 
@@ -118,7 +118,7 @@ def test_every_manage_key_has_a_row_after_the_lifespan(client: Any) -> None:
     """A fresh volume shows the value it runs with, not a blank."""
     from shared.settings_spec import MANAGE_FIELDS
 
-    rows = {s["key"]: s["value"] for s in client.get("/api/settings").json()}
+    rows = {s["key"]: s["value"] for s in client.get("/api/settings", headers=API_KEY_HEADERS).json()}
 
     assert set(MANAGE_FIELDS) <= set(rows)
 
@@ -229,13 +229,13 @@ def log_window():
     _clear_logs()
 
 
-def test_prune_requires_the_internal_key(client: Any) -> None:
+def test_prune_requires_the_api_key(client: Any) -> None:
     r = client.post("/api/logs/prune")
     assert r.status_code == 401
 
 
 def test_prune_deletes_only_rows_past_the_window(client: Any, log_window: None) -> None:
-    r = client.post("/api/logs/prune?days=7", headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/logs/prune?days=7", headers=API_KEY_HEADERS)
 
     assert r.status_code == 200
     assert r.json()["deleted"] == 2
@@ -244,7 +244,7 @@ def test_prune_deletes_only_rows_past_the_window(client: Any, log_window: None) 
 
 def test_prune_keeps_a_row_that_is_inside_the_window(client: Any, log_window: None) -> None:
     """Rows inside the window survive; only the two older ones go."""
-    r = client.post("/api/logs/prune?days=7", headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/logs/prune?days=7", headers=API_KEY_HEADERS)
 
     assert r.json()["deleted"] == 2
     assert sorted(_hosts_left()) == ["recent-1h.test", "recent-6.test"]
@@ -264,7 +264,7 @@ def test_prune_boundary_is_about_the_row_and_not_a_rounding(client: Any) -> None
     _insert_log(now - dt.timedelta(days=7, minutes=1), "just-outside.test")
     _insert_log(now - dt.timedelta(days=7) + dt.timedelta(minutes=1), "just-inside.test")
 
-    r = client.post("/api/logs/prune?days=7", headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/logs/prune?days=7", headers=API_KEY_HEADERS)
 
     assert r.json()["deleted"] == 1
     assert _hosts_left() == ["just-inside.test"]
@@ -274,7 +274,7 @@ def test_prune_boundary_is_about_the_row_and_not_a_rounding(client: Any) -> None
 def test_prune_defaults_to_the_stored_setting(client: Any, log_window: None) -> None:
     _put(client, "log_retention_days", "7")
 
-    r = client.post("/api/logs/prune", headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/logs/prune", headers=API_KEY_HEADERS)
 
     assert r.json()["deleted"] == 2
     assert r.json()["remaining"] == 2
@@ -298,7 +298,7 @@ def test_prune_falls_back_to_the_default_when_the_row_is_unusable(
 
     asyncio.run(_force("not-a-number"))
 
-    r = client.post("/api/logs/prune", headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/logs/prune", headers=API_KEY_HEADERS)
 
     # The built-in window is 30 days, so only the 30-day-old row goes.
     assert r.json()["deleted"] == 1
@@ -306,16 +306,16 @@ def test_prune_falls_back_to_the_default_when_the_row_is_unusable(
 
 
 def test_prune_rejects_days_outside_the_range(client: Any) -> None:
-    assert client.post("/api/logs/prune?days=1", headers=INTERNAL_KEY_HEADERS).status_code == 422
+    assert client.post("/api/logs/prune?days=1", headers=API_KEY_HEADERS).status_code == 422
     assert (
-        client.post("/api/logs/prune?days=99999", headers=INTERNAL_KEY_HEADERS).status_code == 422
+        client.post("/api/logs/prune?days=99999", headers=API_KEY_HEADERS).status_code == 422
     )
 
 
 def test_prune_on_an_empty_table_is_a_no_op(client: Any) -> None:
     _clear_logs()
 
-    r = client.post("/api/logs/prune?days=7", headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/logs/prune?days=7", headers=API_KEY_HEADERS)
 
     assert r.status_code == 200
     assert r.json() == {"ok": True, "deleted": 0, "remaining": 0}

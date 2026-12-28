@@ -17,8 +17,9 @@ Longest `path` match wins for `host`. `example.test /` redirects to `https://por
 ## Testing a saved route
 
 ```bash
+API_KEY=$(printf '%s' "$MANAGE_PASSWORD" | base64 -w0)
 curl -X POST http://api:8002/api/routes/1/test \
- -H "X-Internal-Api-Key: $INTERNAL_API_KEY"
+ -H "X-API-Key: $API_KEY"
 # checks socket reachability
 ```
 
@@ -28,7 +29,7 @@ curl -X POST http://api:8002/api/routes/1/test \
 
 ```bash
 curl -X POST http://api:8002/api/routes/test \
- -H "X-Internal-Api-Key: $INTERNAL_API_KEY" \
+ -H "X-API-Key: $API_KEY" \
  -H "Content-Type: application/json" \
  -d '{"route_type":"proxy","upstream":"portfolio_main","port":8000}'
 # {"ok": true, "latency": "reachable"}
@@ -52,12 +53,12 @@ Neither endpoint touches the database. `POST /api/routes/{rid}/test` and `POST /
 
 ### Keys and sessions
 
-Both endpoints sit behind the same gate as the rest of the internal API: `X-Internal-Api-Key`, reachable only from `net-api`. The modal reaches them through the panel, which holds the key:
+Both endpoints sit behind the same API auth middleware as every other `/api/*` route and method: `X-API-Key` with the standard base64 of UTF-8 `MANAGE_PASSWORD` (or `Authorization: Bearer <key>` or the legacy `X-Internal-Api-Key` carrying the same value). The key is derived at call time, compared in constant time and fails closed when `MANAGE_PASSWORD` is empty. On the manage hosts the public API is proxied at `/api/*`; internally the modal reaches them through the panel, which derives the key with `shared/api_client.headers()`:
 
 - `POST /manage/routing/test` (manage session, CSRF pair, `same_origin`) relays the typed fields and returns the verdict as JSON.
 - `POST /manage/routing/{rid}/test` is the saved-route variant, unchanged.
 
-The draft probe is key-gated exactly as the saved-route probe is, so it widens no surface: an authenticated manage session could already ask about any stored upstream, and this variant asks about an unsaved one. The upstream name and port are caller-supplied and reach the docker networks the `api` container joins, which makes this a bounded server-side request forgery surface. A host allowlist would close it properly, and nothing yet requires one: both endpoints need the internal API key or a manage session, and the panel is the only caller.
+The draft probe is key-gated exactly as the saved-route probe is, so it widens no surface: an authenticated manage session could already ask about any stored upstream, and this variant asks about an unsaved one. The upstream name and port are caller-supplied and reach the docker networks the `api` container joins, which makes this a bounded server-side request forgery surface. A host allowlist would close it properly, and nothing yet requires one: both endpoints need the API key or a manage session, and the panel is the only caller.
 
 
 ## Reaching an upstream on another machine

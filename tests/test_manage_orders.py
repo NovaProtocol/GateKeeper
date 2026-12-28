@@ -2,7 +2,7 @@
 
 The proxy is stubbed: these tests assert that the manage routes gate on
 `manage_session`, `csrf_token` and `same_origin`, then issue exactly one `PUT`
-to the API with the right body and internal key. What the API does with that
+to the API with the right body and API key. What the API does with that
 call is covered in `test_api_orders.py`.
 
 The rendering tests assert the two honesty properties the UI promises: real
@@ -20,6 +20,7 @@ import pytest
 
 import management.app as management_app
 from shared.jwt import create_manage_token
+from tests.conftest import TEST_API_KEY
 
 CSRF = "test-csrf-token"
 ORIGIN = "http://testserver"
@@ -261,7 +262,7 @@ def test_rule_order_proxies_put_to_api(manage_client, fake_api: _FakeClient) -> 
     method, url, payload, kwargs = fake_api.calls[0]
     assert (method, url) == ("PUT", "http://api:8002/api/rules/7/order")
     assert payload == {"direction": "up"}
-    assert kwargs["headers"]["X-Internal-Api-Key"] == "test-internal-api-key"
+    assert kwargs["headers"]["X-API-Key"] == TEST_API_KEY
 
 
 def test_group_order_proxies_put_to_api(manage_client, fake_api: _FakeClient) -> None:

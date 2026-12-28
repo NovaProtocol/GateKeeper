@@ -12,9 +12,9 @@ they were replaced rather than ported.
 
 from __future__ import annotations
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 
 def test_api_health_ok(client) -> None:
@@ -53,20 +53,20 @@ def test_api_openapi_exposes_expected_routes(client) -> None:
         assert expected in paths, f"{expected} missing from openapi.json"
 
 
-def test_api_internal_route_rejects_anonymous(client) -> None:
+def test_api_route_rejects_anonymous(client) -> None:
     r = client.put("/api/settings/rate_limit_access_code_per_min", json={"value": "7"})
     assert r.status_code == 401
 
 
 def test_session_lifetime_rejects_anonymous_and_accepts_the_key(client) -> None:
-    """The new key sits behind the same gate as the old one, with no exception."""
+    """The API key sits behind the same gate as the old one, with no exception."""
     anonymous = client.put("/api/settings/session_lifetime_hours", json={"value": "6"})
     assert anonymous.status_code == 401
 
     accepted = client.put(
         "/api/settings/session_lifetime_hours",
         json={"value": "6"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert accepted.status_code == 200
     assert accepted.json()["value"] == "6"
@@ -74,7 +74,7 @@ def test_session_lifetime_rejects_anonymous_and_accepts_the_key(client) -> None:
     restored = client.put(
         "/api/settings/session_lifetime_hours",
         json={"value": "12"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert restored.status_code == 200
 
@@ -83,11 +83,11 @@ def test_prune_logs_rejects_anonymous(client) -> None:
     assert client.post("/api/logs/prune").status_code == 401
 
 
-def test_api_internal_route_accepts_internal_key(client) -> None:
+def test_api_route_accepts_api_key(client) -> None:
     r = client.put(
         "/api/settings/rate_limit_access_code_per_min",
         json={"value": "7"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200
     assert r.json()["value"] == "7"
@@ -95,7 +95,7 @@ def test_api_internal_route_accepts_internal_key(client) -> None:
 
 def test_api_seeds_default_rule_group(client) -> None:
     """The lifespan seeds `*.*/*` with a `/* -> access_code` rule."""
-    r = client.post("/api/dry-run", json={"host": "unseeded.example.com", "path": "/"})
+    r = client.post("/api/dry-run", json={"host": "unseeded.example.com", "path": "/"}, headers=API_KEY_HEADERS)
     assert r.status_code == 200
     body = r.json()
     assert body["matched_group"]["name"] == "*.*/*"
@@ -104,7 +104,7 @@ def test_api_seeds_default_rule_group(client) -> None:
 
 
 def test_api_seeds_backup_code(client) -> None:
-    r = client.get("/api/codes")
+    r = client.get("/api/codes", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     assert any(row["code"] == "test-backup-code" for row in r.json())
 

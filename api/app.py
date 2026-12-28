@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import ColumnElement, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -58,6 +58,7 @@ from shared.rule_defaults import (
 from shared.rule_defaults import DEFAULT_ACTION as DEFAULT_CATCH_ALL_ACTION
 from shared.rule_defaults import load as rule_defaults_load
 from shared.security import (
+    api_key_for_password,
     hash_custom_password,
     host_matches,
     is_valid_host,
@@ -101,10 +102,42 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         return resp
 
 
-async def _require_internal(x_internal_api_key: str | None = Header(default=None, alias="X-Internal-Api-Key")) -> None:
-    cfg = get_config()
-    if cfg.INTERNAL_API_KEY and x_internal_api_key != cfg.INTERNAL_API_KEY:
-        raise HTTPException(status_code=401, detail="invalid internal api key")
+class ApiAuthMiddleware(BaseHTTPMiddleware):
+    """Require the management-derived API key on every /api route and method.
+
+    The expected value is standard base64 of the UTF-8 MANAGE_PASSWORD, derived
+    per request and never decoded or stored. An empty password fails closed.
+    X-API-Key is the primary header; Authorization: Bearer and the legacy
+    X-Internal-Api-Key header carry the same base64 value.
+    """
+
+    async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
+        path = request.url.path
+        if (path == "/api" or path.startswith("/api/")) and not _api_key_valid(request):
+            return JSONResponse(status_code=401, content={"detail": "invalid api key"})
+        return await call_next(request)
+
+
+def _api_key_valid(request: Request) -> bool:
+    password = get_config().MANAGE_PASSWORD
+    if not password:
+        return False
+    expected = api_key_for_password(password).encode("ascii")
+    candidates: list[str | None] = [
+        request.headers.get("X-API-Key"),
+        request.headers.get("X-Internal-Api-Key"),
+    ]
+    authorization = request.headers.get("Authorization")
+    if authorization:
+        scheme, _, value = authorization.partition(" ")
+        candidates.append(value.strip() if scheme.lower() == "bearer" else None)
+    else:
+        candidates.append(None)
+    matched = False
+    for value in candidates:
+        if value is not None and secrets.compare_digest(value.encode("utf-8"), expected):
+            matched = True
+    return matched
 
 
 def _glob_to_like(pat: str) -> str:
@@ -654,6 +687,7 @@ async def prune_audit_logs(db: Any, days: int | None = None) -> int:
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
     app.add_middleware(RequestIDMiddleware)  # type: ignore[arg-type]
+    app.add_middleware(ApiAuthMiddleware)  # type: ignore[arg-type]
     app.add_middleware(CacheControlMiddleware, is_debug=get_config().is_debug)
 
     @app.get("/health")
@@ -666,7 +700,7 @@ def create_app() -> FastAPI:
         rows = res.scalars().all()
         return [{"id": r.id, "host": r.host, "path": r.path or "/", "route_type": r.route_type or "proxy", "upstream": r.upstream, "port": r.port, "redirect_target": r.redirect_target, "redirect_code": r.redirect_code, "created_at": r.created_at} for r in rows]
 
-    @app.post("/api/routes", dependencies=[Depends(_require_internal)])
+    @app.post("/api/routes")
     async def create_route(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         host = str(payload.get("host", "")).strip().lower()
         path = str(payload.get("path", "/")).strip() or "/"
@@ -713,7 +747,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=409, detail="host exists") from None
         return {"id": r.id, "host": r.host, "path": r.path, "route_type": r.route_type, "upstream": r.upstream, "port": r.port, "redirect_target": r.redirect_target, "redirect_code": r.redirect_code}
 
-    @app.put("/api/routes/{rid}", dependencies=[Depends(_require_internal)])
+    @app.put("/api/routes/{rid}")
     async def update_route(rid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(Route).where(Route.id == rid))
         r = res.scalars().first()
@@ -766,7 +800,7 @@ def create_app() -> FastAPI:
         await db.refresh(r)
         return {"id": r.id, "host": r.host, "path": r.path, "route_type": r.route_type, "upstream": r.upstream, "port": r.port, "redirect_target": r.redirect_target, "redirect_code": r.redirect_code}
 
-    @app.delete("/api/routes/{rid}", dependencies=[Depends(_require_internal)])
+    @app.delete("/api/routes/{rid}")
     async def delete_route(rid: int, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(Route).where(Route.id == rid))
         obj = res.scalars().first()
@@ -776,7 +810,7 @@ def create_app() -> FastAPI:
         await db.commit()
         return {"ok": True}
 
-    @app.post("/api/routes/{rid}/test", dependencies=[Depends(_require_internal)])
+    @app.post("/api/routes/{rid}/test")
     async def test_route(rid: int, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(Route).where(Route.id == rid))
         obj = res.scalars().first()
@@ -789,7 +823,7 @@ def create_app() -> FastAPI:
             return result
         return JSONResponse(status_code=200, content=result)
 
-    @app.post("/api/routes/test", dependencies=[Depends(_require_internal)])
+    @app.post("/api/routes/test")
     async def test_route_draft(payload: dict) -> Any:  # type: ignore[no-untyped-def]
         """Probe a route that has not been saved yet.
 
@@ -826,7 +860,7 @@ def create_app() -> FastAPI:
         rows = res.scalars().all()
         return [_page_json(p) for p in rows]
 
-    @app.post("/api/pages", dependencies=[Depends(_require_internal)])
+    @app.post("/api/pages")
     async def create_page(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         pattern = str(payload.get("pattern", "")).strip()
         body = str(payload.get("body", ""))
@@ -858,7 +892,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=409, detail="pattern exists") from None
         return _page_json(p)
 
-    @app.put("/api/pages/{pid}", dependencies=[Depends(_require_internal)])
+    @app.put("/api/pages/{pid}")
     async def update_page(pid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         """Partial update: only the keys present in the body are validated.
 
@@ -906,7 +940,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=409, detail="pattern exists") from None
         return _page_json(p)
 
-    @app.delete("/api/pages/{pid}", dependencies=[Depends(_require_internal)])
+    @app.delete("/api/pages/{pid}")
     async def delete_page(pid: int, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(CustomPage).where(CustomPage.id == pid))
         p = res.scalars().first()
@@ -916,7 +950,7 @@ def create_app() -> FastAPI:
         await db.commit()
         return {"ok": True}
 
-    @app.put("/api/pages/{pid}/order", dependencies=[Depends(_require_internal)])
+    @app.put("/api/pages/{pid}/order")
     async def order_page(pid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         """Raise or lower a page by swapping ``display_order`` with its neighbour.
 
@@ -960,7 +994,7 @@ def create_app() -> FastAPI:
         rows = res.scalars().all()
         return [{"id": g.id, "name": g.name, "domain": g.domain, "display_order": g.display_order, "is_default": g.is_default, "rules_count": len(g.rules)} for g in rows]
 
-    @app.post("/api/groups", dependencies=[Depends(_require_internal)])
+    @app.post("/api/groups")
     async def create_group(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         name = str(payload.get("name", "")).strip()
         domain = str(payload.get("domain", "")).strip()
@@ -998,7 +1032,7 @@ def create_app() -> FastAPI:
             await db.rollback()
         return {"id": g.id, "name": g.name, "domain": g.domain, "display_order": g.display_order}
 
-    @app.put("/api/groups/{gid}", dependencies=[Depends(_require_internal)])
+    @app.put("/api/groups/{gid}")
     async def update_group(gid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(RuleGroup).where(RuleGroup.id == gid))
         obj = res.scalars().first()
@@ -1032,7 +1066,7 @@ def create_app() -> FastAPI:
             "is_default": obj.is_default,
         }
 
-    @app.put("/api/groups/{gid}/order", dependencies=[Depends(_require_internal)])
+    @app.put("/api/groups/{gid}/order")
     async def order_group(gid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         direction = str(payload.get("direction", "")).lower()
         res = await db.execute(select(RuleGroup).where(RuleGroup.id == gid))
@@ -1065,7 +1099,7 @@ def create_app() -> FastAPI:
         await db.commit()
         return {"ok": True}
 
-    @app.delete("/api/groups/{gid}", dependencies=[Depends(_require_internal)])
+    @app.delete("/api/groups/{gid}")
     async def delete_group(gid: int, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(RuleGroup).where(RuleGroup.id == gid))
         obj = res.scalars().first()
@@ -1101,7 +1135,7 @@ def create_app() -> FastAPI:
             for r in rows
         ]
 
-    @app.post("/api/groups/{gid}/rules", dependencies=[Depends(_require_internal)])
+    @app.post("/api/groups/{gid}/rules")
     async def create_rule(gid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(RuleGroup).where(RuleGroup.id == gid))
         grp = res.scalars().first()
@@ -1155,7 +1189,7 @@ def create_app() -> FastAPI:
             "active": r.active is not False,
         }
 
-    @app.put("/api/rules/{rid}/order", dependencies=[Depends(_require_internal)])
+    @app.put("/api/rules/{rid}/order")
     async def order_rule(rid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         direction = str(payload.get("direction", "")).lower()
         res = await db.execute(select(Rule).where(Rule.id == rid))
@@ -1190,7 +1224,7 @@ def create_app() -> FastAPI:
         await db.commit()
         return {"ok": True}
 
-    @app.delete("/api/rules/{rid}", dependencies=[Depends(_require_internal)])
+    @app.delete("/api/rules/{rid}")
     async def delete_rule(rid: int, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(Rule).where(Rule.id == rid))
         obj = res.scalars().first()
@@ -1203,7 +1237,7 @@ def create_app() -> FastAPI:
         await db.commit()
         return {"ok": True}
 
-    @app.put("/api/rules/{rid}", dependencies=[Depends(_require_internal)])
+    @app.put("/api/rules/{rid}")
     async def update_rule(rid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(Rule).where(Rule.id == rid))
         obj = res.scalars().first()
@@ -1308,7 +1342,7 @@ def create_app() -> FastAPI:
         rows = res.scalars().all()
         return [{"id": c.id, "code": c.code, "label": c.label, "display_name": c.display_name, "active": c.active, "created_at": c.created_at, "last_accessed": c.last_accessed} for c in rows]
 
-    @app.post("/api/codes", dependencies=[Depends(_require_internal)])
+    @app.post("/api/codes")
     async def create_code(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         code = str(payload.get("code") or "").strip() or secrets.token_hex(8)
         label = payload.get("label") or payload.get("name") or payload.get("display_name")
@@ -1331,7 +1365,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="not found")
         return {"id": obj.id, "code": obj.code, "label": obj.label, "display_name": obj.display_name, "active": obj.active}
 
-    @app.post("/api/codes/{cid}/revoke", dependencies=[Depends(_require_internal)])
+    @app.post("/api/codes/{cid}/revoke")
     async def revoke_code(cid: int, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(Code).where(Code.id == cid))
         obj = res.scalars().first()
@@ -1341,7 +1375,7 @@ def create_app() -> FastAPI:
         await db.commit()
         return {"ok": True}
 
-    @app.put("/api/codes/{cid}", dependencies=[Depends(_require_internal)])
+    @app.put("/api/codes/{cid}")
     async def update_code(cid: int, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         res = await db.execute(select(Code).where(Code.id == cid))
         obj = res.scalars().first()
@@ -1379,7 +1413,7 @@ def create_app() -> FastAPI:
         await db.refresh(obj)
         return {"id": obj.id, "code": obj.code, "label": obj.label, "display_name": obj.display_name, "active": obj.active}
 
-    @app.delete("/api/codes/{cid}", dependencies=[Depends(_require_internal)])
+    @app.delete("/api/codes/{cid}")
     async def delete_code(cid: int, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         """Permanently remove a code, leaving nothing behind.
 
@@ -1660,13 +1694,13 @@ def create_app() -> FastAPI:
             return StreamingResponse(io.BytesIO(data), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=audit.csv"})
         return [{"id": r.id, "ts": r.ts, "host": r.host, "path": r.path} for r in rows]
 
-    @app.delete("/api/logs/clear", dependencies=[Depends(_require_internal)])
+    @app.delete("/api/logs/clear")
     async def clear_logs(db=Depends(get_db)):  # type: ignore[no-untyped-def]
         await db.execute(delete(AuditLog))
         await db.commit()
         return {"ok": True}
 
-    @app.post("/api/auth/verify-code", dependencies=[Depends(_require_internal)])
+    @app.post("/api/auth/verify-code")
     async def verify_code(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         code_val = str(payload.get("code") or "").strip()
         if not code_val:
@@ -1682,7 +1716,7 @@ def create_app() -> FastAPI:
             pass
         return {"ok": True, "code_id": obj.id, "label": obj.label, "display_name": obj.display_name, "code": obj.code}
 
-    @app.post("/api/auth/verify-code-id", dependencies=[Depends(_require_internal)])
+    @app.post("/api/auth/verify-code-id")
     async def verify_code_id(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         cid = payload.get("cid") or payload.get("code_id") or payload.get("id")
         try:
@@ -1700,7 +1734,7 @@ def create_app() -> FastAPI:
             pass
         return {"ok": True, "code_id": obj.id, "label": obj.label, "display_name": obj.display_name, "code": obj.code}
 
-    @app.post("/api/auth/verify-custom", dependencies=[Depends(_require_internal)])
+    @app.post("/api/auth/verify-custom")
     async def verify_custom(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         code_val = str(payload.get("code") or "").strip()
         host = str(payload.get("host") or "").strip().lower()
@@ -1750,7 +1784,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="not found")
         return {"key": obj.key, "value": obj.value, "updated_at": obj.updated_at}
 
-    @app.put("/api/settings/{key}", dependencies=[Depends(_require_internal)])
+    @app.put("/api/settings/{key}")
     async def put_setting(key: str, payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         key = key.strip()
         if not key:
@@ -1781,7 +1815,7 @@ def create_app() -> FastAPI:
         await db.refresh(obj)
         return {"key": obj.key, "value": obj.value, "updated_at": obj.updated_at}
 
-    @app.get("/api/backup", dependencies=[Depends(_require_internal)])
+    @app.get("/api/backup")
     async def export_backup(db=Depends(get_db)):  # type: ignore[no-untyped-def]
         """The whole configuration as signed plain JSON, as a download."""
         blob = await build_backup(db)
@@ -1805,7 +1839,7 @@ def create_app() -> FastAPI:
             headers={"Content-Disposition": f"attachment; filename={filename}"},
         )
 
-    @app.post("/api/backup/restore", dependencies=[Depends(_require_internal)])
+    @app.post("/api/backup/restore")
     async def restore_backup(  # type: ignore[no-untyped-def]
         payload: dict = Body(...),
         dry_run: int = Query(default=0),
@@ -1858,7 +1892,7 @@ def create_app() -> FastAPI:
             "detached_logs": result["detached_logs"],
         }
 
-    @app.post("/api/logs/prune", dependencies=[Depends(_require_internal)])
+    @app.post("/api/logs/prune")
     async def prune_logs(
         days: int | None = Query(default=None, ge=RETENTION_MIN, le=RETENTION_MAX),
         db=Depends(get_db),
@@ -1874,7 +1908,7 @@ def create_app() -> FastAPI:
         remaining = int(res.scalar_one())
         return {"ok": True, "deleted": deleted, "remaining": remaining}
 
-    @app.post("/api/auth/check-rate-limit", dependencies=[Depends(_require_internal)])
+    @app.post("/api/auth/check-rate-limit")
     async def check_rate_limit(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         ip = str(payload.get("ip") or "").strip()
         if not ip:
@@ -2024,12 +2058,12 @@ def create_app() -> FastAPI:
             "codes": code_summary,
         }
 
-    @app.post("/api/logs/ip/{address}/refresh", dependencies=[Depends(_require_internal)])
+    @app.post("/api/logs/ip/{address}/refresh")
     async def ip_refresh(address: str, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         """Queue one address for an immediate re-lookup.
 
         Internal like every other write: the panel exposes it behind the manage
-        session and relays here with the internal key. Nothing is fetched on this
+        session and relays here with the API key. Nothing is fetched on this
         path - the worker does that at the provider's pace - so an operator
         pressing refresh cannot spend the budget or wait on a request.
         """
@@ -2038,7 +2072,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="address required")
         return {"ok": await ipapi.request_refresh(db, ip)}
 
-    @app.post("/api/logs", dependencies=[Depends(_require_internal)])
+    @app.post("/api/logs")
     async def ingest_log(payload: dict, db=Depends(get_db)):  # type: ignore[no-untyped-def]
         # expected payload from auth-gateway _audit_log_async
         try:

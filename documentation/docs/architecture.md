@@ -18,12 +18,12 @@ project/
 ├── caddy/Caddyfile # :7000 wildcard, handle /health, catch-all to auth gateway
 ├── caddy/Dockerfile # caddy:2-alpine
 ├── shared/
-│ ├── config.py # pydantic-settings: SECRET_KEY, MANAGE_PASSWORD, DATABASE_URL, INTERNAL_API_KEY, DEPLOYMENT_TYPE, BACKUP_CODE
+│ ├── config.py # pydantic-settings: SECRET_KEY, MANAGE_PASSWORD, DATABASE_URL, DEPLOYMENT_TYPE, BACKUP_CODE
 │ ├── jwt.py # PyJWT HS256 iss=gatekeeper aud=projectnova.download exp configurable/8h/configurable + jti
 │ ├── csp.py # the site-wide security headers (CONTENT_SECURITY_POLICY, SECURITY_HEADERS, apply_security_headers)
 │ ├── models.py # 7 config tables + settings + audit_logs (routes, rule_groups, rules, codes, custom_pages, settings, audit_logs with method/status_code/attempted_code/country + the request's language, client hints, cf_ray and query, ip_geo with its queue, coordinates and refresh mark)
 │ ├── settings_spec.py # the settings table: accepted values, defaults, fallback direction
-│ ├── security.py # pbkdf2_hmac sha512 100k, host_matches, path_matches, mask_code, apex_domain
+│ ├── security.py # pbkdf2_hmac sha512 100k, api_key_for_password, host_matches, path_matches, mask_code, apex_domain
 │ ├── pages.py # custom-page patterns: split_pattern, glob_match, sample_from_pattern
 │ ├── gate.py # rule dispatch + the unmatched-request decision (find_group_rule, resolve_rule_action)
 │ ├── geo.py # CF-IPCountry capture, country names, and the map's point maths on ip_geo coordinates
@@ -32,8 +32,8 @@ project/
 │ ├── rule_defaults.py # boot backfill: exactly one `/*` catch-all per group, forced last
 │ ├── error_pages.py # wants_html, render_error_html, render_maintenance_html (dark theme)
 │ └── db.py # create_async_engine, async_sessionmaker, get_db(), imported only by api:8002 (net-data)
-├── auth-gateway/app.py # :8001, RequestID, ProxyFix, CSP, slowapi, wildcard proxy (net-api → api:8002, no DB)
-├── api/app.py # :8002, lifespan create_all + migrations + seed (net-data sole writer)
+├── auth-gateway/app.py # :8001, RequestID, ProxyFix, CSP, slowapi, wildcard proxy, public /api/* proxy on manage hosts to gatekeeper_api:8002 before gate/maintenance (net-api, no DB)
+├── api/app.py # :8002, ApiAuthMiddleware on every /api/* route/method, lifespan create_all + migrations + seed (net-data sole writer)
 ├── management/app.py # :8003, Jinja2 + StaticFiles, /manage/* UI (net-api → api:8002, no DB)
 ├── documentation/ # MkDocs source for the GitHub Pages site (not a service)
 └── compose.yaml # 5 services (caddy, auth-gateway, api, management, mysql-db), gatekeeper_data + mysql_data
@@ -150,7 +150,9 @@ Browser → Caddy :7000 → Auth Gateway :8001 /api/authz/forward-auth
  └─ on pass: longest-path Route match → proxy to upstream or redirect
 ```
 
-Cache: in-memory `RuleGroup+Route+custom page` polled every `CACHE_TTL=5s` under `asyncio.Lock` via `GET http://api:8002/api/routes|groups|rules|pages` (`X-Internal-Api-Key` on `net-api` `internal:true`), only `api:8002` imports `shared/db.py`. Code verification is `POST /api/auth/verify-*` on `net-api`. Audit via `BackgroundTasks → POST http://api:8002/api/logs` (`X-Internal-Api-Key` `internal:true`) + rate-limit `POST /api/auth/check-rate-limit {ip}` for `?access_code=` tries/min; `POST /api/routes/{id}/test` and `POST /api/routes/test` both `socket.create_connection((upstream,port))` and need `api` on `gatekeeper` to reach `portfolio_main:8000` etc.
+Public API: `GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS /api/*` on a manage host (`gatekeeper`, `gatekeeper.projectnova.download`, the apex, `localhost`, `127.0.0.1`) is proxied by the gateway to `gatekeeper_api:8002` before caches, maintenance and rule dispatch. `/api/authz/forward-auth` remains gateway internal and `/api` is part of the control-plane reserve. The API authenticates every `/api/*` request itself: the key is standard base64 of UTF-8 `MANAGE_PASSWORD`, compared in constant time and accepted as `X-API-Key`, `Authorization: Bearer` or legacy `X-Internal-Api-Key`; an empty password fails closed. `/health` stays public, the plaintext password is never logged, stored or returned, and manual `/manage/login` is unchanged. Shared clients derive the key at call time with `shared/api_client.headers()`.
+
+Cache: in-memory `RuleGroup+Route+custom page` polled every `CACHE_TTL=5s` under `asyncio.Lock` via `GET http://api:8002/api/routes|groups|rules|pages` (`X-API-Key` derived from `MANAGE_PASSWORD` on `net-api` `internal:true`), only `api:8002` imports `shared/db.py`. Code verification is `POST /api/auth/verify-*` on `net-api`. Audit via `BackgroundTasks → POST http://api:8002/api/logs` (`X-API-Key` `internal:true`) + rate-limit `POST /api/auth/check-rate-limit {ip}` for `?access_code=` tries/min; `POST /api/routes/{id}/test` and `POST /api/routes/test` both `socket.create_connection((upstream,port))` and need `api` on `gatekeeper` to reach `portfolio_main:8000` etc.
 
 ## Caching
 

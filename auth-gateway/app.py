@@ -295,7 +295,7 @@ async def _load_caches() -> tuple[list[Route], list[RuleGroup], list[CustomPage]
             base = _api_base()
             client = _get_httpx()
             hdr = _api_headers()
-            # fetch routes + groups via API (X-Internal-Api-Key on net-api)
+            # fetch routes + groups via API (X-API-Key on net-api)
             r_resp = await client.get(f"{base}/api/routes", headers=hdr, timeout=2.0)
             r_resp.raise_for_status()
             r_json = r_resp.json()
@@ -494,8 +494,34 @@ async def _maintenance_response(
 
 #: The paths on a manage host that are how the operator gets back into the
 #: panel, and therefore the paths a custom page may never answer for.
-_CONTROL_PLANE_PATHS = ("/", "/login", "/logout", "/manage", "/static")
-_CONTROL_PLANE_PREFIXES = ("/manage", "/static")
+_CONTROL_PLANE_PATHS = ("/", "/login", "/logout", "/manage", "/static", "/api")
+_CONTROL_PLANE_PREFIXES = ("/manage", "/static", "/api")
+
+
+def _is_manage_host(host: str, apex: str = "") -> bool:
+    """Whether a request host is one of GateKeeper's manage hosts or its apex."""
+    hostname = (host or "").split(",")[0].strip().split(":")[0].lower()
+    if not hostname:
+        return False
+    if hostname in _MANAGE_HOSTS:
+        return True
+    if apex and hostname == apex:
+        return True
+    return bool(apex and hostname == f"gatekeeper.{apex}")
+
+
+def _is_public_api_request(host: str, path: str, apex: str) -> bool:
+    """Whether to proxy /api/* straight to the API on a manage host.
+
+    Runs before gate and maintenance checks because the API authenticates every
+    request itself. /api/authz/forward-auth stays gateway internal.
+    """
+    if not _is_manage_host(host, apex):
+        return False
+    p = path if path.startswith("/") else "/" + path
+    if p == "/api/authz/forward-auth":
+        return False
+    return p == "/api" or p.startswith("/api/")
 
 
 def _is_control_plane(host: str, path: str, apex: str) -> bool:
@@ -517,8 +543,7 @@ def _is_control_plane(host: str, path: str, apex: str) -> bool:
     owner's to intercept, and a project host's own `/static/*` is untouched
     because this predicate is false for every non-manage host.
     """
-    hostname = (host or "").split(",")[0].strip().split(":")[0].lower()
-    if hostname not in _MANAGE_HOSTS and hostname != apex:
+    if not _is_manage_host(host, apex):
         return False
     p = path if path.startswith("/") else "/" + path
     if p in _CONTROL_PLANE_PATHS:
@@ -710,11 +735,8 @@ async def _audit_log_async(
         "query": (query or "")[:1024] or None,
     }
     try:
-        cfg = get_config()
         url = "http://api:8002/api/logs"
-        hdr: dict[str, str] = {"Content-Type": "application/json"}
-        if cfg.INTERNAL_API_KEY:
-            hdr["X-Internal-Api-Key"] = cfg.INTERNAL_API_KEY
+        hdr = _api_headers()
         client = _get_httpx()
         try:
             resp = await client.post(url, json=payload, headers=hdr, timeout=2.0)
@@ -775,7 +797,7 @@ async def _code_from_jwt(token: str) -> Code | None:
     cid = data.get("cid")
     if cid is None:
         return None
-    # API-only: verify via cid endpoint (X-Internal-Api-Key on net-api)
+    # API-only: verify via cid endpoint (X-API-Key on net-api)
     try:
         base = _api_base()
         client = _get_httpx()
@@ -1121,6 +1143,143 @@ def create_app() -> FastAPI:
         "content-length",
     }
 
+    class BackgroundTaskWrapper:
+        def __init__(self, rp: httpx.Response) -> None:
+            self.rp = rp
+
+        async def __call__(self) -> None:
+            with suppress(Exception):
+                await self.rp.aclose()
+
+    async def _forward_to_upstream(
+        request: Request,
+        route: Route,
+        *,
+        host: str,
+        raw_path: str,
+        query_string: str,
+        proto: str,
+        ip: str,
+        req_id: str,
+        apex: str,
+    ) -> tuple[Response, int | None]:
+        """Send one request to a resolved upstream and return its response.
+
+        Request headers are copied except hop-by-hop and X-Forwarded-*, so auth
+        headers such as X-API-Key, Authorization and X-Internal-Api-Key reach the
+        API unchanged. The second return value is the upstream status when the
+        upstream answered, or None when a transport error produced a gateway
+        error response.
+        """
+        upstream_url = f"http://{route.upstream}:{route.port}{raw_path}"
+        if query_string:
+            upstream_url += "?" + query_string
+
+        body = await request.body()
+        headers = {k.lower(): v for k, v in request.headers.items() if k.lower() not in hop_by_hop and not k.lower().startswith("x-forwarded-")}
+        headers["x-forwarded-for"] = ip
+        headers["x-forwarded-host"] = host
+        headers["x-forwarded-proto"] = proto
+        headers["x-request-id"] = req_id
+        headers["host"] = f"{route.upstream}:{route.port}"
+
+        client = _get_httpx()
+        try:
+            # `send(..., stream=True)`, not `request(...)`.
+            #
+            # `client.request()` reads the entire response body before it returns.
+            # For a normal page that is fine. For a **stream**, a
+            # `text/event-stream` that stays open and pushes a frame per tick, the
+            # body never ends, so the call never returns, and the gateway holds the
+            # request open until its 30s timeout while the browser waits for a first
+            # byte that is already sitting in the socket. The dashboard's live
+            # telemetry is exactly that, so every page behind the gate loaded its
+            # shell and then sat on "waiting…" forever while the origin served the
+            # same stream in 5ms.
+            #
+            # Streaming the send means the response object comes back as soon as the
+            # headers arrive, and `aiter_bytes` below drains it incrementally.
+            upstream_request = client.build_request(
+                request.method, upstream_url, headers=headers, content=body
+            )
+            rp = await client.send(upstream_request, stream=True, follow_redirects=False)
+        except httpx.ConnectError as e:
+            # The upstream container is not answering. A browser gets the themed
+            # page every other gateway error uses; an API caller still gets JSON.
+            # `_error_response` already branches on `wants_html`, so the only
+            # thing that changes here is which of the two it is asked to build.
+            _slog("proxy_unreachable", upstream=route.upstream, port=route.port, error=str(e))
+            return _error_response(
+                request,
+                502,
+                "Upstream unavailable",
+                "The application behind this address is not responding. It may be restarting, "
+                "or its container may not be running.",
+                f"{route.upstream}:{route.port} refused the connection",
+                host,
+                raw_path,
+                req_id,
+                apex,
+            ), None
+        except httpx.TimeoutException as e:
+            # A distinct status from ConnectError, because "nothing is listening"
+            # and "it accepted the connection and went quiet" are different
+            # problems with different fixes. Both used to collapse into the one
+            # `except Exception` below and report 502.
+            _slog("proxy_timeout", upstream=route.upstream, port=route.port, error=str(e))
+            return _error_response(
+                request,
+                504,
+                "Upstream timed out",
+                "The application behind this address accepted the connection but did not "
+                "answer in time. It may be under load or stuck.",
+                f"{route.upstream}:{route.port} did not respond in time",
+                host,
+                raw_path,
+                req_id,
+                apex,
+            ), None
+        except Exception as e:
+            _slog("proxy_error", error=str(e))
+            return _error_response(
+                request,
+                502,
+                "Upstream unavailable",
+                "The gateway could not complete the request to the application behind this "
+                "address.",
+                "proxy error",
+                host,
+                raw_path,
+                req_id,
+                apex,
+            ), None
+
+        resp_headers = {k: v for k, v in rp.headers.items() if k.lower() not in hop_by_hop}
+        if "content-encoding" in resp_headers:
+            resp_headers.pop("content-encoding", None)
+
+        # Buffered when the upstream declared a small finite body, streamed
+        # otherwise. A response with no `content-length` is either a stream or a
+        # chunked body of unknown size; both are handled by the streaming branch,
+        # which is the safe default now that the response is never pre-read.
+        declared = rp.headers.get("content-length")
+        small_known_body = declared is not None and int(declared or 0) < 1024 * 1024 * 2
+
+        if small_known_body:
+            # `stream=True` means the body has not been read yet, so it is read
+            # here, before the response object is closed.
+            content = await rp.aread()
+            await rp.aclose()
+            resp = Response(content=content, status_code=rp.status_code, headers=resp_headers)
+            return resp, rp.status_code
+
+        async def _stream():  # type: ignore[no-untyped-def]
+            async for chunk in rp.aiter_bytes():
+                yield chunk
+
+        resp2 = StreamingResponse(_stream(), status_code=rp.status_code, headers=resp_headers, background=BackgroundTaskWrapper(rp))
+        return resp2, rp.status_code
+
     async def _proxy_to_upstream(request: Request, background_tasks: BackgroundTasks) -> Response:
         t0 = time.monotonic()
         host = _get_forwarded_host(request) or request.headers.get("Host", "").split(":")[0].lower()
@@ -1129,6 +1288,34 @@ def create_app() -> FastAPI:
         full_uri = raw_path + (("?" + raw_qs) if raw_qs else "")
         proto = _get_forwarded_proto(request)
         apex = _apex_from_host(host) if host else _apex_from_host(request.headers.get("Host", ""))
+
+        # Public API on a manage host goes straight to the API before caches,
+        # maintenance and gate rules. The API authenticates every /api request
+        # itself, and /api/authz/forward-auth is excluded above as internal.
+        if _is_public_api_request(host, raw_path, apex):
+            route = Route(
+                host=host,
+                path="/api",
+                route_type="proxy",
+                upstream="gatekeeper_api",
+                port=8002,
+            )
+            ip = _get_ip(request)
+            req_id = getattr(request.state, "request_id", uuid.uuid4().hex)
+            resp, _upstream_status = await _forward_to_upstream(
+                request,
+                route,
+                host=host,
+                raw_path=raw_path,
+                query_string=raw_qs,
+                proto=proto,
+                ip=ip,
+                req_id=req_id,
+                apex=apex,
+            )
+            enforce_private_cache_control(resp)
+            return resp
+
         routes, groups, pages = await _load_caches()
         maintenance = await _maintenance_response(request, host, raw_path, apex)
         if maintenance is not None:
@@ -1271,7 +1458,7 @@ def create_app() -> FastAPI:
             await _log("auth_success", code_id=code_id, status_code=200)
 
         route = _find_route(host, raw_path, routes)
-        if not route and host in ("gatekeeper.projectnova.download", "projectnova.download", "gatekeeper", "localhost"):
+        if not route and _is_manage_host(host, apex):
             route = Route(host=host, path="/", route_type="proxy", upstream="gatekeeper_management", port=8003)
         if not route:
             await _log("route_not_found")
@@ -1311,143 +1498,32 @@ def create_app() -> FastAPI:
             return resp
 
         clean_qs = "&".join(f"{k}={quote(v, safe='')}" for k, v in parse_qsl(raw_qs, keep_blank_values=True) if k not in ("access_code", "custom_password", "customPassword", "password"))
-        upstream_url = f"http://{route.upstream}:{route.port}{raw_path}"
-        if clean_qs:
-            upstream_url += "?" + clean_qs
-
-        body = await request.body()
-        headers = {k.lower(): v for k, v in request.headers.items() if k.lower() not in hop_by_hop and not k.lower().startswith("x-forwarded-")}
-        headers["x-forwarded-for"] = ip
-        headers["x-forwarded-host"] = host
-        headers["x-forwarded-proto"] = proto
-        headers["x-request-id"] = req_id
-        headers["host"] = f"{route.upstream}:{route.port}"
-
-        client = _get_httpx()
-        try:
-            # `send(..., stream=True)`, not `request(...)`.
-            #
-            # `client.request()` reads the entire response body before it returns.
-            # For a normal page that is fine. For a **stream**, a
-            # `text/event-stream` that stays open and pushes a frame per tick, the
-            # body never ends, so the call never returns, and the gateway holds the
-            # request open until its 30s timeout while the browser waits for a first
-            # byte that is already sitting in the socket. The dashboard's live
-            # telemetry is exactly that, so every page behind the gate loaded its
-            # shell and then sat on "waiting…" forever while the origin served the
-            # same stream in 5ms.
-            #
-            # Streaming the send means the response object comes back as soon as the
-            # headers arrive, and `aiter_bytes` below drains it incrementally.
-            upstream_request = client.build_request(
-                request.method, upstream_url, headers=headers, content=body
-            )
-            rp = await client.send(upstream_request, stream=True, follow_redirects=False)
-        except httpx.ConnectError as e:
-            # The upstream container is not answering. A browser gets the themed
-            # page every other gateway error uses; an API caller still gets JSON.
-            # `_error_response` already branches on `wants_html`, so the only
-            # thing that changes here is which of the two it is asked to build.
-            _slog("proxy_unreachable", upstream=route.upstream, port=route.port, error=str(e))
-            return _error_response(
-                request,
-                502,
-                "Upstream unavailable",
-                "The application behind this address is not responding. It may be restarting, "
-                "or its container may not be running.",
-                f"{route.upstream}:{route.port} refused the connection",
-                host,
-                raw_path,
-                req_id,
-                apex,
-            )
-        except httpx.TimeoutException as e:
-            # A distinct status from ConnectError, because "nothing is listening"
-            # and "it accepted the connection and went quiet" are different
-            # problems with different fixes. Both used to collapse into the one
-            # `except Exception` below and report 502.
-            _slog("proxy_timeout", upstream=route.upstream, port=route.port, error=str(e))
-            return _error_response(
-                request,
-                504,
-                "Upstream timed out",
-                "The application behind this address accepted the connection but did not "
-                "answer in time. It may be under load or stuck.",
-                f"{route.upstream}:{route.port} did not respond in time",
-                host,
-                raw_path,
-                req_id,
-                apex,
-            )
-        except Exception as e:
-            _slog("proxy_error", error=str(e))
-            return _error_response(
-                request,
-                502,
-                "Upstream unavailable",
-                "The gateway could not complete the request to the application behind this "
-                "address.",
-                "proxy error",
-                host,
-                raw_path,
-                req_id,
-                apex,
-            )
-
-        resp_headers = {k: v for k, v in rp.headers.items() if k.lower() not in hop_by_hop}
-        if "content-encoding" in resp_headers:
-            resp_headers.pop("content-encoding", None)
+        resp, upstream_status = await _forward_to_upstream(
+            request,
+            route,
+            host=host,
+            raw_path=raw_path,
+            query_string=clean_qs,
+            proto=proto,
+            ip=ip,
+            req_id=req_id,
+            apex=apex,
+        )
 
         # The request reached the application, so it gets a row like every other
-        # outcome, and only if nothing above already wrote one. Without this the
-        # *successful* case was the one case the gate did not record: refusals,
-        # redirects, custom pages and "route not found" all audit before
-        # returning, and a proxied 200 audited nothing. That is how a host served
-        # entirely through here appeared in the log only for its failures.
-        if not audited:
-            await _log("proxy", status_code=rp.status_code)
+        # outcome, and only if nothing above already wrote one.
+        if upstream_status is not None and not audited:
+            await _log("proxy", status_code=upstream_status)
 
-        # Buffered when the upstream declared a small finite body, streamed
-        # otherwise. A response with no `content-length` is either a stream or a
-        # chunked body of unknown size; both are handled by the streaming branch,
-        # which is the safe default now that the response is never pre-read.
-        declared = rp.headers.get("content-length")
-        small_known_body = declared is not None and int(declared or 0) < 1024 * 1024 * 2
-
-        if small_known_body:
-            # `stream=True` means the body has not been read yet, so it is read
-            # here, before the response object is closed.
-            content = await rp.aread()
-            await rp.aclose()
-            resp = Response(content=content, status_code=rp.status_code, headers=resp_headers)
-            if need_custom_cookie and custom_cookie_rule:
-                _set_custom_cookie(resp, custom_cookie_rule.id, apex, await _setting_int(SESSION_LIFETIME_HOURS))
-            if action != "none":
-                # The gate decided this request (access code, custom password),
-                # so an upstream ``public`` must not reach a shared cache: the
-                # next visitor has proved nothing and would be served these
-                # bytes from the URL alone.
-                enforce_private_cache_control(resp)
-            return resp
-
-        async def _stream():  # type: ignore[no-untyped-def]
-            async for chunk in rp.aiter_bytes():
-                yield chunk
-
-        resp2 = StreamingResponse(_stream(), status_code=rp.status_code, headers=resp_headers, background=BackgroundTaskWrapper(rp))
         if need_custom_cookie and custom_cookie_rule:
-            _set_custom_cookie(resp2, custom_cookie_rule.id, apex, await _setting_int(SESSION_LIFETIME_HOURS))
+            _set_custom_cookie(resp, custom_cookie_rule.id, apex, await _setting_int(SESSION_LIFETIME_HOURS))
         if action != "none":
-            enforce_private_cache_control(resp2)
-        return resp2
-
-    class BackgroundTaskWrapper:  # type: ignore[no-redef]
-        def __init__(self, rp: httpx.Response) -> None:
-            self.rp = rp
-
-        async def __call__(self) -> None:
-            with suppress(Exception):
-                await self.rp.aclose()
+            # The gate decided this request (access code, custom password), so an
+            # upstream ``public`` must not reach a shared cache: the next visitor
+            # has proved nothing and would be served these bytes from the URL
+            # alone.
+            enforce_private_cache_control(resp)
+        return resp
 
     @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])
     @limiter.limit("100/minute")

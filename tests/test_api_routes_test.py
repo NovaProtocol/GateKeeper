@@ -27,9 +27,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 
 @pytest.fixture(scope="module")
@@ -70,7 +70,7 @@ def _closed_port() -> int:
 
 
 def _test(client: TestClient, **payload: Any) -> Any:
-    return client.post("/api/routes/test", json=payload, headers=INTERNAL)
+    return client.post("/api/routes/test", json=payload, headers=API_KEY_HEADERS)
 
 
 # --------------------------------------------------------------------------- #
@@ -78,7 +78,7 @@ def _test(client: TestClient, **payload: Any) -> Any:
 # --------------------------------------------------------------------------- #
 
 
-def test_it_requires_the_internal_key(client: TestClient) -> None:
+def test_it_requires_the_api_key(client: TestClient) -> None:
     r = client.post("/api/routes/test", json={"route_type": "proxy", "upstream": "x", "port": 80})
     assert r.status_code == 401
 
@@ -87,7 +87,7 @@ def test_a_wrong_key_is_refused(client: TestClient) -> None:
     r = client.post(
         "/api/routes/test",
         json={"route_type": "proxy", "upstream": "x", "port": 80},
-        headers={"X-Internal-Api-Key": "not-the-key"},
+        headers={"X-API-Key": "not-the-key"},
     )
     assert r.status_code == 401
 
@@ -142,7 +142,7 @@ def test_an_unreachable_result_is_not_html(
     r = client.post(
         "/api/routes/test",
         json={"route_type": "proxy", "upstream": "127.0.0.1", "port": _closed_port()},
-        headers={**INTERNAL, "Accept": "text/html"},
+        headers={**API_KEY_HEADERS, "Accept": "text/html"},
     )
 
     assert r.status_code == 200
@@ -188,7 +188,7 @@ def test_an_empty_route_type_is_refused(client: TestClient) -> None:
 
 
 def test_an_empty_body_is_refused(client: TestClient) -> None:
-    r = client.post("/api/routes/test", json={}, headers=INTERNAL)
+    r = client.post("/api/routes/test", json={}, headers=API_KEY_HEADERS)
 
     assert r.status_code == 400
 
@@ -233,12 +233,12 @@ def test_an_empty_redirect_target_is_refused(client: TestClient) -> None:
 
 def test_the_draft_probe_writes_nothing(client: TestClient, listener: Any) -> None:
     """Called repeatedly, the route list must be exactly what it was."""
-    before = client.get("/api/routes").json()
+    before = client.get("/api/routes", headers=API_KEY_HEADERS).json()
     host, port = listener
     for _ in range(3):
         _test(client, route_type="proxy", upstream=host, port=port)
         _test(client, route_type="redirect", redirect_target="/somewhere")
-    after = client.get("/api/routes").json()
+    after = client.get("/api/routes", headers=API_KEY_HEADERS).json()
 
     assert [r["id"] for r in after] == [r["id"] for r in before]
 
@@ -248,12 +248,12 @@ def test_a_probe_with_a_host_that_a_route_could_use_does_not_create_one(
 ) -> None:
     """A payload carrying save-shaped fields must not be mistaken for a save."""
     host, port = listener
-    before = len(client.get("/api/routes").json())
+    before = len(client.get("/api/routes", headers=API_KEY_HEADERS).json())
     _test(
         client, route_type="proxy", host="should-not-exist.test", upstream=host, port=port, path="/"
     )
 
-    assert len(client.get("/api/routes").json()) == before
+    assert len(client.get("/api/routes", headers=API_KEY_HEADERS).json()) == before
 
 
 # --------------------------------------------------------------------------- #
@@ -275,12 +275,12 @@ def test_the_saved_route_test_agrees_with_the_draft_probe(
             "upstream": host,
             "port": port,
         },
-        headers=INTERNAL,
+        headers=API_KEY_HEADERS,
     )
     assert created.status_code == 200, created.text
     rid = created.json()["id"]
 
-    saved = client.post(f"/api/routes/{rid}/test", headers=INTERNAL)
+    saved = client.post(f"/api/routes/{rid}/test", headers=API_KEY_HEADERS)
     draft = _test(client, route_type="proxy", upstream=host, port=port)
 
     assert saved.status_code == 200
@@ -301,11 +301,11 @@ def test_the_saved_route_test_still_reports_ok_false_for_a_dead_port(
             "upstream": "127.0.0.1",
             "port": port,
         },
-        headers=INTERNAL,
+        headers=API_KEY_HEADERS,
     )
     rid = created.json()["id"]
 
-    r = client.post(f"/api/routes/{rid}/test", headers=INTERNAL)
+    r = client.post(f"/api/routes/{rid}/test", headers=API_KEY_HEADERS)
 
     assert r.status_code == 200
     assert r.json()["ok"] is False

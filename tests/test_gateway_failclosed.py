@@ -37,9 +37,9 @@ from shared.gate import (
 )
 from shared.models import Route, Rule, RuleGroup
 from shared.security import apex_domain
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 HOST = "portfolio.projectnova.download"
 OTHER_HOST = "unmatched.example.com"
@@ -606,7 +606,7 @@ def test_the_setting_is_only_consulted_when_nothing_matched(
 
 
 def test_api_seeds_the_unmatched_action_setting(client: Any) -> None:
-    response = client.get("/api/settings/unmatched_action")
+    response = client.get("/api/settings/unmatched_action", headers=API_KEY_HEADERS)
 
     assert response.status_code == 200
     assert response.json()["value"] == DEFAULT_UNMATCHED_ACTION
@@ -615,7 +615,7 @@ def test_api_seeds_the_unmatched_action_setting(client: Any) -> None:
 @pytest.mark.parametrize("value", ["access_code", "deny", "none"])
 def test_api_accepts_the_known_unmatched_actions(client: Any, value: str) -> None:
     response = client.put(
-        "/api/settings/unmatched_action", json={"value": value}, headers=INTERNAL_KEY_HEADERS
+        "/api/settings/unmatched_action", json={"value": value}, headers=API_KEY_HEADERS
     )
 
     assert response.status_code == 200
@@ -625,14 +625,14 @@ def test_api_accepts_the_known_unmatched_actions(client: Any, value: str) -> Non
 @pytest.mark.parametrize("value", ["allow", "OPEN", "", "true", "1"])
 def test_api_rejects_unknown_unmatched_actions(client: Any, value: str) -> None:
     response = client.put(
-        "/api/settings/unmatched_action", json={"value": value}, headers=INTERNAL_KEY_HEADERS
+        "/api/settings/unmatched_action", json={"value": value}, headers=API_KEY_HEADERS
     )
 
     assert response.status_code == 400
     assert "access_code, deny, none" in response.json()["detail"]
 
 
-def test_api_unmatched_action_write_needs_the_internal_key(client: Any) -> None:
+def test_api_unmatched_action_write_needs_the_api_key(client: Any) -> None:
     response = client.put("/api/settings/unmatched_action", json={"value": "deny"})
 
     assert response.status_code == 401
@@ -643,7 +643,7 @@ def test_api_restores_the_default_unmatched_action(client: Any) -> None:
     response = client.put(
         "/api/settings/unmatched_action",
         json={"value": DEFAULT_UNMATCHED_ACTION},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
 
     assert response.status_code == 200

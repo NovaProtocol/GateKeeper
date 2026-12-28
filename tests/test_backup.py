@@ -40,9 +40,9 @@ from shared.backup import (
 )
 from shared.db import get_sessionmaker
 from shared.models import AuditLog, Code, CustomPage, Route, Rule, RuleGroup, Setting
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 OTHER_SECRET = "a-completely-different-key-of-32-characters"
 CONFIG_SECTIONS = (*SECTIONS, *OPTIONAL_SECTIONS)
 
@@ -53,14 +53,14 @@ CONFIG_SECTIONS = (*SECTIONS, *OPTIONAL_SECTIONS)
 
 
 def _export(client) -> dict[str, Any]:
-    r = client.get("/api/backup", headers=INTERNAL_KEY_HEADERS)
+    r = client.get("/api/backup", headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return json.loads(r.text)
 
 
 def _restore(client, blob: Any, **params: Any):
     return client.post(
-        "/api/backup/restore", json=blob, headers=INTERNAL_KEY_HEADERS, params=params or None
+        "/api/backup/restore", json=blob, headers=API_KEY_HEADERS, params=params or None
     )
 
 
@@ -103,7 +103,7 @@ def _seed_group(client, domain: str | None = None) -> int:
             "name": f"backup-{uuid.uuid4().hex[:10]}",
             "domain": domain or f"{uuid.uuid4().hex[:10]}.backup-test",
         },
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     return r.json()["id"]
@@ -113,7 +113,7 @@ def _seed_rule(client, gid: int, path: str, action: str) -> int:
     r = client.post(
         f"/api/groups/{gid}/rules",
         json={"path": path, "action": action},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     return r.json()["id"]
@@ -131,7 +131,7 @@ def _restore_config(client):
         r = client.post(
             "/api/routes",
             json={"host": "seed.backup-test", "path": "/", "upstream": "seed", "port": 8080},
-            headers=INTERNAL_KEY_HEADERS,
+            headers=API_KEY_HEADERS,
         )
         assert r.status_code == 200, r.text
     snapshot = _export(client)
@@ -144,12 +144,12 @@ def _restore_config(client):
 # --------------------------------------------------------------------------- #
 
 
-def test_export_requires_the_internal_key(client) -> None:
+def test_export_requires_the_api_key(client) -> None:
     assert client.get("/api/backup").status_code == 401
 
 
 def test_export_is_a_download_with_the_documented_shape(client) -> None:
-    r = client.get("/api/backup", headers=INTERNAL_KEY_HEADERS)
+    r = client.get("/api/backup", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/json")
     assert "attachment" in r.headers["content-disposition"]
@@ -165,7 +165,7 @@ def test_export_is_a_download_with_the_documented_shape(client) -> None:
 
 def test_export_is_readable_json_not_an_encoded_token(client) -> None:
     """The owner asked for a signature over plain text, not a JWT."""
-    raw = client.get("/api/backup", headers=INTERNAL_KEY_HEADERS).text
+    raw = client.get("/api/backup", headers=API_KEY_HEADERS).text
     assert raw.lstrip().startswith("{")
     assert "\n" in raw  # indented, so an operator can read it
     assert "eyJ" not in raw.split("\n")[0]
@@ -382,7 +382,7 @@ def test_a_group_without_a_catch_all_is_refused(client) -> None:
             "name": f"nocatch-{uuid.uuid4().hex[:8]}",
             "domain": f"{uuid.uuid4().hex[:8]}.nocatch.test",
         },
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     ).json()["id"]
 
     config = _current_config(client)
@@ -566,7 +566,7 @@ def test_a_deactivated_rule_round_trips(client) -> None:
     gid = _seed_group(client)
     rid = _seed_rule(client, gid, "/off/*", "none")
 
-    r = client.put(f"/api/rules/{rid}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"active": False}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     assert _restore(client, _export(client)).status_code == 200
 
@@ -629,7 +629,7 @@ def test_an_inactive_narrow_rule_is_still_restorable(client) -> None:
     """Refusing the catch-all must not refuse the ordinary case."""
     gid = _seed_group(client)
     rid = _seed_rule(client, gid, "/off/*", "none")
-    client.put(f"/api/rules/{rid}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    client.put(f"/api/rules/{rid}", json={"active": False}, headers=API_KEY_HEADERS)
 
     assert validate(_current_config(client)) == []
 
@@ -716,7 +716,7 @@ def test_round_trip_restores_the_exported_state(client) -> None:
     created = client.post(
         "/api/routes",
         json={"host": "roundtrip.test", "path": "/", "upstream": "x", "port": 8080},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert created.status_code == 200, created.text
     mutated = _current_config(client)
@@ -761,7 +761,7 @@ def test_dry_run_writes_nothing(client) -> None:
     client.post(
         "/api/routes",
         json={"host": "dryrun.test", "path": "/", "upstream": "x", "port": 8080},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     mutated = _current_config(client)
 
@@ -858,13 +858,13 @@ def _insert_log(client, **extra: Any) -> int:
         "action": "auth_success",
     }
     payload.update(extra)
-    r = client.post("/api/logs", json=payload, headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/logs", json=payload, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
 
 def _log(client, log_id: int) -> dict[str, Any]:
-    rows = client.get("/api/logs", params={"per_page": 100}).json()
+    rows = client.get("/api/logs", params={"per_page": 100}, headers=API_KEY_HEADERS).json()
     match = next((row for row in rows if row["id"] == log_id), None)
     assert match is not None, f"audit row {log_id} disappeared"
     return match
@@ -875,7 +875,7 @@ def test_restore_nulls_a_dangling_code_id_and_keeps_the_row(client) -> None:
     code = client.post(
         "/api/codes",
         json={"code": _unique_code(), "label": "audited"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     ).json()
     log_id = _insert_log(client, code_id=code["id"])
     assert _log(client, log_id)["code_id"] == code["id"]
@@ -895,7 +895,7 @@ def test_restore_nulls_a_dangling_code_id_and_keeps_the_row(client) -> None:
 
 def test_restore_leaves_resolvable_code_references_alone(client) -> None:
     code = client.post(
-        "/api/codes", json={"code": _unique_code(), "label": "kept"}, headers=INTERNAL_KEY_HEADERS
+        "/api/codes", json={"code": _unique_code(), "label": "kept"}, headers=API_KEY_HEADERS
     ).json()
     log_id = _insert_log(client, code_id=code["id"])
 
@@ -913,12 +913,12 @@ def test_restore_nulls_dangling_rule_and_group_references(client) -> None:
     gid = client.post(
         "/api/groups",
         json={"name": f"ref-{uuid.uuid4().hex[:8]}", "domain": f"{uuid.uuid4().hex[:8]}.ref.test"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     ).json()["id"]
     rid = client.post(
         f"/api/groups/{gid}/rules",
         json={"path": "/audited/*", "action": "none"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     ).json()["id"]
     log_id = _insert_log(
         client,
@@ -1006,7 +1006,7 @@ def _add_page(client, pattern: str = PAGE_PATTERN) -> int:
     r = client.post(
         "/api/pages",
         json={"pattern": pattern, "body": PAGE_BODY},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     return r.json()["id"]
@@ -1133,7 +1133,7 @@ def test_a_deactivated_page_restores_as_inactive(client) -> None:
     pid = _add_page(client)
     assert (
         client.put(
-            f"/api/pages/{pid}", json={"active": False}, headers=INTERNAL_KEY_HEADERS
+            f"/api/pages/{pid}", json={"active": False}, headers=API_KEY_HEADERS
         ).status_code
         == 200
     )

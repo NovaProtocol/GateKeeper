@@ -325,8 +325,9 @@ RESERVED_PAGE_PATHS = ("/health", "/api/authz/forward-auth", "/logout")
 #: Paths reserved only where the pattern can reach the panel. They are not on
 #: the list above because the same path on a project host belongs to that
 #: project: `/static/*` is the panel's own stylesheet on the gatekeeper hosts,
-#: and a custom page must never answer it there or the panel renders unstyled.
-CONTROL_PLANE_ONLY_PATHS = ("/", "/login", "/logout", "/manage", "/static")
+#: and `/api/*` is the public API proxy there; a custom page must never answer
+#: either one.
+CONTROL_PLANE_ONLY_PATHS = ("/", "/login", "/logout", "/manage", "/static", "/api")
 
 
 def _is_manage_host(host_glob: str, apex: str) -> bool:
@@ -367,7 +368,7 @@ def _page_reach_warning(pattern: str, apex: str = "") -> str:
                 f"GateKeeper's own control plane answers {path_glob} on the "
                 "gatekeeper hosts, so this page will never be served there."
             )
-        for prefix in ("/manage", "/static"):
+        for prefix in ("/manage", "/static", "/api"):
             if path_glob == prefix or path_glob.startswith(prefix + "/"):
                 return (
                     f"GateKeeper's own control plane answers {prefix}/* on the "
@@ -495,7 +496,7 @@ def _environment_panel() -> dict[str, Any]:
         "deployment_type": config.DEPLOYMENT_TYPE,
         "db_backend": config.db_url.split("://", 1)[0].split("+", 1)[0].lower() or "sqlite",
         "db_is_override": bool(config.DATABASE_URL),
-        "internal_api_key_set": bool(config.INTERNAL_API_KEY),
+        "api_auth_configured": bool(config.MANAGE_PASSWORD),
         "secret_key_set": bool(config.SECRET_KEY),
     }
 

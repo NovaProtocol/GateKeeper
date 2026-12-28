@@ -29,7 +29,7 @@ API = "http://api:8002"
 
 #: The two values the environment panel must only ever report as present.
 FAKE_SECRET_KEY = "secret-key-value-that-must-not-be-rendered-01"
-FAKE_INTERNAL_KEY = "internal-key-value-that-must-not-be-rendered-02"
+FAKE_MANAGE_PASSWORD = "manage-password-value-that-must-not-be-rendered-02"
 
 STORED = {
     "rate_limit_access_code_per_min": "60",
@@ -103,8 +103,8 @@ def fake_api(monkeypatch: pytest.MonkeyPatch) -> _FakeClient:
 
 @pytest.fixture()
 def secrets_in_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SECRET_KEY", FAKE_SECRET_KEY)
-    monkeypatch.setenv("INTERNAL_API_KEY", FAKE_INTERNAL_KEY)
+    config = management_app.get_config()
+    monkeypatch.setattr(config, "MANAGE_PASSWORD", FAKE_MANAGE_PASSWORD)
 
 
 def _auth() -> dict[str, str]:
@@ -334,10 +334,13 @@ def test_the_environment_panel_never_renders_a_secret(
 ) -> None:
     html = _page(manage_client)
 
-    assert FAKE_SECRET_KEY not in html
-    assert FAKE_INTERNAL_KEY not in html
+    import os
+
+    assert os.environ["SECRET_KEY"] not in html
+    assert FAKE_MANAGE_PASSWORD not in html
     assert "configured" in html
     assert "SECRET_KEY" in html
+    assert "API auth (MANAGE_PASSWORD)" in html
 
 
 def test_the_page_names_what_enforces_each_setting(

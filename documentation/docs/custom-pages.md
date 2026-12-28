@@ -20,7 +20,7 @@ custom_pages(id, pattern unique, body, content_type, active, display_order, crea
 Four tiers, and each one can only be reached if the one above it did not answer:
 
 ```
-1. GateKeeper's own control plane   /health, login, /manage, /logout, /static
+1. GateKeeper's own control plane   /health, login, /manage, /logout, /static, /api
 2. Custom page                      only when the governing rule's action is `none`
 3. Rule dispatch                    access_code / custom_password / deny / none
 4. Project route                    the upstream app
@@ -159,13 +159,15 @@ warns about in the row rather than refusing at the API:
 
 - the pattern targets `/health`, `/api/authz/forward-auth` or `/logout`, so
   something above the page answers first;
+- on a manage host or the apex, the pattern targets `/api` or `/api/*`, which
+  the public API proxy answers before a page;
 - the pattern is malformed, or another page matches first at a lower priority.
 
 A third case is warned about only when the pattern's host half can name the panel
-or the apex, a pattern over `/`, `/login`, `/logout`, `/manage/*` or
-`/static/*` there is reserved by the control plane. The same path on a project
-host is not, so `app.example.test/static/*` is a legitimate page
-and does not warn.
+or the apex: a pattern over `/`, `/login`, `/logout`, `/manage/*`, `/static/*` or
+`/api/*` there is reserved by the control plane. The same path on a project host
+is not, so `app.example.test/static/*` and `app.example.test/api/*` are
+legitimate pages and do not warn.
 
 ## Managing pages
 
@@ -176,11 +178,11 @@ modal, an open-in-new-tab anchor to the sample URL, and a toggle that deactivate
 the page without deleting it. Deactivating is immediate and reversible; the gate skips a page whose
 `active` is `false` before it even reads the pattern.
 
-The endpoints, with `X-Internal-Api-Key` on every write:
+The endpoints, all requiring `X-API-Key` (standard base64 of UTF-8 `MANAGE_PASSWORD`, or `Authorization: Bearer` or legacy `X-Internal-Api-Key` with the same value):
 
 | Method | Path | Notes |
 |--------|------|-------|
-| `GET` | `/api/pages` | keyless, like `GET /api/routes` |
+| `GET` | `/api/pages` | requires the API key like every `/api/*` route and method |
 | `POST` | `/api/pages` | `{pattern, body, content_type?}` |
 | `PUT` | `/api/pages/{pid}` | partial: only the keys present are validated and applied |
 | `DELETE` | `/api/pages/{pid}` | |

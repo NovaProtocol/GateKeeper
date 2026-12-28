@@ -32,14 +32,14 @@ import pytest
 import management.app as management_app
 from api.app import app as api_app
 from shared.jwt import create_manage_token
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
 CSRF = "test-csrf-token"
 ORIGIN = "http://testserver"
 SESSION = create_manage_token()
 
 API = "http://api:8002"
-INTERNAL_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 CODE_ID = 42
 CODE_VALUE = "confirm-me-if-you-can"
@@ -220,7 +220,7 @@ def test_deactivate_relays_active_false_and_redirects(manage_client, fake_api: _
     _, url, payload, kwargs = calls[0]
     assert url == f"{API}/api/codes/{CODE_ID}"
     assert payload == {"active": False}
-    assert kwargs["headers"]["X-Internal-Api-Key"] == TEST_INTERNAL_API_KEY
+    assert kwargs["headers"]["X-API-Key"] == TEST_API_KEY
 
 
 def test_reactivate_relays_active_true(manage_client, fake_api: _FakeClient) -> None:
@@ -281,7 +281,7 @@ def test_delete_with_the_right_code_relays_one_delete(manage_client, fake_api: _
     assert len(deletes) == 1
     _, url, _, kwargs = deletes[0]
     assert url == f"{API}/api/codes/{CODE_ID}"
-    assert kwargs["headers"]["X-Internal-Api-Key"] == TEST_INTERNAL_API_KEY
+    assert kwargs["headers"]["X-API-Key"] == TEST_API_KEY
 
 
 @pytest.mark.parametrize(
@@ -394,7 +394,7 @@ def real_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[httpx.AsyncClient]:
 
 
 def _create_code(client, code: str = CODE_VALUE) -> dict:
-    r = client.post("/api/codes", json={"code": code, "label": "e2e"}, headers=INTERNAL_HEADERS)
+    r = client.post("/api/codes", json={"code": code, "label": "e2e"}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -407,13 +407,13 @@ def _insert_log(client, code_id: int) -> int:
         "action": "auth_success",
         "code_id": code_id,
     }
-    r = client.post("/api/logs", json=payload, headers=INTERNAL_HEADERS)
+    r = client.post("/api/logs", json=payload, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
 
 def _log_rows(client) -> list[dict]:
-    r = client.get("/api/logs", params={"per_page": 100})
+    r = client.get("/api/logs", params={"per_page": 100}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -440,7 +440,7 @@ def test_delete_through_the_panel_nullifies_the_audit_reference_but_keeps_the_ro
     assert r.status_code == 302
     assert r.headers["Location"] == "/manage/codes"
 
-    gone = client.get(f"/api/codes/{created['id']}")
+    gone = client.get(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS)
     assert gone.status_code == 404, "the code itself is removed"
 
     row = next(entry for entry in _log_rows(client) if entry["id"] == log_id)
@@ -465,6 +465,6 @@ def test_a_wrong_code_through_the_panel_leaves_the_row_and_its_logs_alone(
     )
     assert r.status_code == 400
 
-    assert client.get(f"/api/codes/{created['id']}").status_code == 200, "still there"
+    assert client.get(f"/api/codes/{created['id']}", headers=API_KEY_HEADERS).status_code == 200, "still there"
     row = next(entry for entry in _log_rows(client) if entry["id"] == log_id)
     assert row["code_id"] == created["id"], "the audit reference is untouched"

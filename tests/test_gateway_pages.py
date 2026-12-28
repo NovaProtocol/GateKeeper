@@ -30,9 +30,9 @@ import pytest
 
 from shared.models import CustomPage, Route, Rule, RuleGroup
 from shared.security import apex_domain
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 HOST = "portfolio.projectnova.download"
 OTHER_HOST = "github.projectnova.download"

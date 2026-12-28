@@ -1,7 +1,7 @@
 """The backup page and its proxy routes.
 
 The manage panel never touches the database: it relays to `api:8002` with the
-internal key. So these tests drive a recording stand-in for the httpx client and
+API key. So these tests drive a recording stand-in for the httpx client and
 assert the three gates on every mutating route, the two-step preview/apply
 shape, and the honesty the page promises in words, that the file is plaintext,
 and that a preview does not write.
@@ -21,6 +21,7 @@ import pytest
 
 import management.app as management_app
 from shared.jwt import create_manage_token
+from tests.conftest import TEST_API_KEY
 
 CSRF = "test-csrf-token"
 ORIGIN = "http://testserver"
@@ -252,7 +253,7 @@ def test_download_streams_the_api_blob_unchanged(manage_client, fake_api: _FakeC
     calls = [c for c in fake_api.calls if c[1].endswith("/api/backup")]
     assert len(calls) == 1
     assert calls[0][0] == "GET"
-    assert calls[0][3]["headers"]["X-Internal-Api-Key"] == "test-internal-api-key"
+    assert calls[0][3]["headers"]["X-API-Key"] == TEST_API_KEY
 
 
 def test_download_reports_an_unreachable_api(
@@ -279,7 +280,7 @@ def test_preview_calls_the_dry_run_and_writes_nothing(manage_client, fake_api: _
     assert method == "POST"
     assert kwargs["params"] == {"dry_run": 1}
     assert payload == EXPORT_BODY
-    assert kwargs["headers"]["X-Internal-Api-Key"] == "test-internal-api-key"
+    assert kwargs["headers"]["X-API-Key"] == TEST_API_KEY
 
     assert "Nothing has been written yet" in r.text
 
@@ -463,7 +464,6 @@ def test_page_never_renders_the_secret_key(manage_client, fake_api: _FakeClient)
 
     html = manage_client.get("/manage/backup", cookies={"manage_session": SESSION}).text
     assert os.environ["SECRET_KEY"] not in html
-    assert os.environ["INTERNAL_API_KEY"] not in html
     assert os.environ["MANAGE_PASSWORD"] not in html
 
 

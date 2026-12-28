@@ -59,7 +59,7 @@ Both lists are ordered in the UI with ▲/▼ buttons (no drag, no JS dependency
 
 An inactive rule keeps its arrows and its edit control. Switching a rule off does not freeze it: reordering one while it is off is how a rule is staged before it is switched on.
 
-Underlying endpoints, both `X-Internal-Api-Key`:
+Underlying endpoints, both requiring `X-API-Key` (base64 of UTF-8 `MANAGE_PASSWORD`; `Authorization: Bearer` and legacy `X-Internal-Api-Key` carry the same value):
 
 - `PUT /api/groups/{gid}/order {"direction": "up|down"}`, `400 cannot reorder default`, `400 cannot swap with default`.
 - `PUT /api/rules/{rid}/order {"direction": "up|down"}` returns `400 direction must be up|down`, `400 cannot move default rule`, or `400 cannot swap with default rule`.
@@ -123,7 +123,7 @@ Shadowing is still possible and still reported: `GET /api/warnings` reports `/*`
 
 ## Testing a rule before saving
 
-The add and edit modals on a group's page have a **Test before saving** control beside Save. It sends the typed path, and a host derived from the group, to `/manage/rules/test`, which runs the keyless `POST /api/dry-run` against the **stored** rules. The verdict renders in the modal footer:
+The add and edit modals on a group's page have a **Test before saving** control beside Save. It sends the typed path, and a host derived from the group, to `/manage/rules/test`, which runs the key-gated `POST /api/dry-run` against the **stored** rules. The verdict renders in the modal footer:
 
 ```
 gate: access_code via portfolio.example.test · /private/*

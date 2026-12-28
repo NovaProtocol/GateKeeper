@@ -119,8 +119,8 @@
               Checked in <code>auth-gateway/app.py:_maintenance_response</code> before rule
               dispatch, so it means the same thing on every host.
               <strong>/manage and /manage/login are exempt</strong>, which is why this page
-              stays reachable to switch it back off. The API is unaffected, so
-              <code>X-Internal-Api-Key</code> callers still work.
+              stays reachable to switch it back off. Public API calls on the manage hosts bypass
+              maintenance and authenticate with the API key instead.
             </p>
           </div>
           <div class="set-field">
@@ -209,15 +209,15 @@
           <tbody>
             <tr><td>DEPLOYMENT_TYPE</td><td>{{ environment.deployment_type }}</td></tr>
             <tr><td>database</td><td>{{ environment.db_backend }}{% if environment.db_is_override %} (DATABASE_URL override){% endif %}</td></tr>
-            <tr><td>INTERNAL_API_KEY</td><td>{{ 'configured' if environment.internal_api_key_set else 'not set' }}</td></tr>
+            <tr><td>API auth (MANAGE_PASSWORD)</td><td>{{ 'configured' if environment.api_auth_configured else 'not set' }}</td></tr>
             <tr><td>SECRET_KEY</td><td>{{ 'configured' if environment.secret_key_set else 'not set' }}</td></tr>
             <tr><td>retention source</td><td>{{ environment.log_retention_source }}</td></tr>
           </tbody>
         </table>
       </div>
       <p class="set-note">
-        Presence only for the two keys: the panel never reads a secret value, so there is nothing
-        here to leak. Everything else on this page is stored in the database and moves with a
+        Presence only: the panel never reads or renders a secret value, so there is nothing
+        here to leak. API auth is configured when MANAGE_PASSWORD is set. Everything else on this page is stored in the database and moves with a
         backup; these follow the compose environment and need a redeploy.
       </p>
     </div>

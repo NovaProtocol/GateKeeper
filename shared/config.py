@@ -16,7 +16,6 @@ class Settings(BaseSettings):
     DEPLOYMENT_TYPE: str = Field(default="production", description="debug or production")
     DB_DIR: str = Field(default="/data", description="SQLite dir")
     DATABASE_URL: str = Field(default="", description="Override, e.g. mysql+aiomysql://user:pass@host/db")
-    INTERNAL_API_KEY: str = Field(default="", description="Internal gRPC/HTTP key")
     LOG_RETENTION_DAYS: int = Field(default=30)
 
     @property

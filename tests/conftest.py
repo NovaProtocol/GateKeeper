@@ -13,6 +13,7 @@ cached ``Settings`` object instead of through the environment.
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
 import os
 import sys
@@ -36,7 +37,6 @@ DB_PATH = (Path("/tmp") / f"gatekeeper_test_{uuid.uuid4().hex}.db").resolve()
 os.environ["SECRET_KEY"] = "test-secret-key-at-least-32-characters"
 os.environ["MANAGE_PASSWORD"] = "test-manage-password"
 os.environ["BACKUP_CODE"] = "test-backup-code"
-os.environ["INTERNAL_API_KEY"] = "test-internal-api-key"
 os.environ["DEPLOYMENT_TYPE"] = "debug"
 os.environ["DB_DIR"] = str(DB_PATH.parent)
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{DB_PATH}"
@@ -89,7 +89,7 @@ def _load_gateway_app():
 
 gateway_app = _load_gateway_app()
 
-TEST_INTERNAL_API_KEY = os.environ["INTERNAL_API_KEY"]
+TEST_API_KEY = base64.b64encode(os.environ["MANAGE_PASSWORD"].encode("utf-8")).decode("ascii")
 TEST_SECRET_KEY = os.environ["SECRET_KEY"]
 
 

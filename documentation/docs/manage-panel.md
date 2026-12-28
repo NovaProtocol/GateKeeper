@@ -1,6 +1,6 @@
 # Management UI
 
-`/manage` is the admin surface behind `manage_session` (not GateKeeper's gate). All pages proxy to `api:8002` with `X-Internal-Api-Key`.
+`/manage` is the admin surface behind `manage_session` (not GateKeeper's gate). All pages proxy to `api:8002` with `X-API-Key`, computed at call time from `MANAGE_PASSWORD` by `shared/api_client.headers()`. The public API is also available at `/api/*` on the manage hosts through the gateway, authenticated by that same key.
 
 ## Auth
 
@@ -55,7 +55,7 @@ Every entry resolves to a page below. There is no second navigation: the dashboa
 | `GET /manage/backup/download` | Streams the configuration export as a download |
 | `POST /manage/backup/restore` | Preview or apply a restore (`file` + `confirm=REPLACE` + `stage`) |
 
-All mutating `POST/PUT/DELETE` require `csrf_token` + `same_origin`. Every relay to the API carries the internal key through one `_api_headers()` helper; it used to be defined twice in `management/app.py`, byte for byte, with the second silently shadowing the first, and the duplicate is gone so there is one place where that header is built.
+All mutating `POST/PUT/DELETE` require `csrf_token` + `same_origin`. Every relay to the API carries `X-API-Key` through one `_api_headers()` helper, which delegates to `shared/api_client.headers()` and derives the standard base64 of UTF-8 `MANAGE_PASSWORD` at call time; it used to be defined twice in `management/app.py`, byte for byte, with the second silently shadowing the first, and the duplicate is gone so there is one place where that header is built.
 
 ## Testing before saving
 
@@ -108,7 +108,7 @@ The switch means `active`/inactive and nothing else. What skipping does, fall-th
 
 ## Codes
 
-`label`/`display_name`/`active`/`last_accessed`. Creating requires an explicit `code` value (`POST /api/codes {"code": "...", "label": "..."}` with `X-Internal-Api-Key`).
+`label`/`display_name`/`active`/`last_accessed`. Creating requires an explicit `code` value (`POST /api/codes {"code": "...", "label": "..."}` with `X-API-Key`).
 
 A code has two different endings **and two separate controls**, and the difference is the point:
 
@@ -181,6 +181,6 @@ Clearing is the destructive control on that page and the only one with nothing b
 
 ### Environment (read-only)
 
-The last card answers "what is this thing running as" without exposing anything: `DEPLOYMENT_TYPE`, the database backend derived from the scheme of `db_url` only (`mysql` or `sqlite`, with a note when `DATABASE_URL` overrides the default), whether `INTERNAL_API_KEY` and `SECRET_KEY` are configured, and where the retention window actually comes from (the stored setting, the `LOG_RETENTION_DAYS` environment variable, or the built-in default).
+The last card answers "what is this thing running as" without exposing anything: `DEPLOYMENT_TYPE`, the database backend derived from the scheme of `db_url` only (`mysql` or `sqlite`, with a note when `DATABASE_URL` overrides the default), whether API auth is configured (from `MANAGE_PASSWORD` presence only), whether `SECRET_KEY` is configured, and where the retention window actually comes from (the stored setting, the `LOG_RETENTION_DAYS` environment variable, or the built-in default).
 
-The two secrets are reported as `configured` or `not set` and nothing else. The panel never reads a secret value, so there is nothing on the page to leak, and the value is one template mistake away from being rendered if it were read. Unlike the settings above, these follow the compose environment and changing one needs a redeploy.
+The secrets are reported as `configured` or `not set` and nothing else. The panel never reads or renders a secret value, so there is nothing on the page to leak. Unlike the settings above, these follow the compose environment and changing one needs a redeploy.

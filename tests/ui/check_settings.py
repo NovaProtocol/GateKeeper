@@ -37,7 +37,6 @@ DB_PATH = (Path("/tmp") / f"gatekeeper_settings_check_{uuid.uuid4().hex}.db").re
 os.environ["SECRET_KEY"] = "test-secret-key-at-least-32-characters"
 os.environ["MANAGE_PASSWORD"] = "test-manage-password"
 os.environ["BACKUP_CODE"] = "test-backup-code"
-os.environ["INTERNAL_API_KEY"] = "test-internal-api-key"
 os.environ["DEPLOYMENT_TYPE"] = "debug"
 os.environ["DB_DIR"] = str(DB_PATH.parent)
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{DB_PATH}"
@@ -61,7 +60,7 @@ from shared.settings_spec import (  # noqa: E402
     read_value,
 )
 
-INTERNAL = {"X-Internal-Api-Key": "test-internal-api-key"}
+API_KEY_HEADERS = {"X-API-Key": "dGVzdC1tYW5hZ2UtcGFzc3dvcmQ="}
 API = "http://api:8002"
 CSRF = "check-csrf"
 ORIGIN = "http://testserver"
@@ -143,7 +142,7 @@ def _api_request(method: str, path: str, **kwargs: Any) -> httpx.Response:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=api_app), base_url=API, timeout=10.0
         ) as client:
-            return await client.request(method, path, headers=INTERNAL, **kwargs)
+            return await client.request(method, path, headers=API_KEY_HEADERS, **kwargs)
 
     return asyncio.run(_send())
 

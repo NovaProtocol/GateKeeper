@@ -2,17 +2,19 @@
 
 ## Audit Logs
 
+Every `/api/*` route and method requires `X-API-Key`, the standard base64 of the UTF-8 `MANAGE_PASSWORD` (or `Authorization: Bearer <key>` or the legacy `X-Internal-Api-Key` carrying the same value). An empty `MANAGE_PASSWORD` fails closed; `/health` stays public.
+
 ```bash
 GET /api/logs?host=&ip=&action=&endpoint=&from=&to=&page=&per_page=&code= # ?endpoint=host/path glob, ?code= label/code masked
 GET /api/logs/top?limit=&host=&path=
 GET /api/logs/geo?mode=views|visitors|gated|blocked&host=&from=&to= # per-country totals, ready to plot
 GET /api/logs/export?format=csv
 GET /api/logs/by-ip?limit=50 # grouped by ip → {calls, recent[5], codes}
-DELETE /api/logs/clear # X-Internal-Api-Key
-POST /api/logs/prune?days= # X-Internal-Api-Key, days 7..3650, defaults to the stored setting
-POST /api/logs # internal ingest, auth-gateway BackgroundTasks X-Internal-Api-Key
-POST /api/auth/check-rate-limit {ip} # X-Internal-Api-Key → {allowed,count,limit}
-GET|PUT /api/settings[/{key}] # settings table, PUT needs X-Internal-Api-Key
+DELETE /api/logs/clear # X-API-Key
+POST /api/logs/prune?days= # X-API-Key, days 7..3650, defaults to the stored setting
+POST /api/logs # internal ingest, auth-gateway BackgroundTasks X-API-Key
+POST /api/auth/check-rate-limit {ip} # X-API-Key → {allowed,count,limit}
+GET|PUT /api/settings[/{key}] # settings table, both need X-API-Key
 ```
 
 - Host/path filters use `LIKE%` glob; `code` matches `code_label/code_value/attempted_code`.

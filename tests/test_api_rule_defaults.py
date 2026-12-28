@@ -22,9 +22,9 @@ import uuid
 
 import pytest
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 
 def _unique_domain() -> str:
@@ -35,14 +35,14 @@ def _create_group(client, domain: str | None = None) -> int:
     r = client.post(
         "/api/groups",
         json={"name": f"defaults-{uuid.uuid4().hex[:10]}", "domain": domain or _unique_domain()},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
 
 def _rules(client, gid: int) -> list[dict]:
-    r = client.get(f"/api/groups/{gid}/rules")
+    r = client.get(f"/api/groups/{gid}/rules", headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -59,7 +59,7 @@ def _add_rule(client, gid: int, path: str, action: str = "none"):
     return client.post(
         f"/api/groups/{gid}/rules",
         json={"path": path, "action": action},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
 
 
@@ -69,7 +69,7 @@ def _add_rule(client, gid: int, path: str, action: str = "none"):
 
 
 def test_every_group_has_exactly_one_default_catch_all_sorted_last(client) -> None:
-    groups = client.get("/api/groups").json()
+    groups = client.get("/api/groups", headers=API_KEY_HEADERS).json()
     assert groups, "the lifespan seeds at least one group"
 
     for group in groups:
@@ -105,7 +105,7 @@ def test_updating_a_rule_to_the_catch_all_path_is_refused(client) -> None:
     gid = _create_group(client)
     rid = _add_rule(client, gid, "/named/*", "none").json()["id"]
 
-    r = client.put(f"/api/rules/{rid}", json={"path": "/*"}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"path": "/*"}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
     assert r.json()["detail"] == "path /* is reserved"
     assert any(r["id"] == rid and r["path"] == "/named/*" for r in _rules(client, gid))
@@ -128,7 +128,7 @@ def test_deleting_the_default_rule_is_refused(client) -> None:
     gid = _create_group(client)
     rid = _catch_all(client, gid)["id"]
 
-    r = client.delete(f"/api/rules/{rid}", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete(f"/api/rules/{rid}", headers=API_KEY_HEADERS)
     assert r.status_code == 400
     assert r.json()["detail"] == "cannot delete default rule"
     assert any(r["id"] == rid for r in _rules(client, gid))
@@ -138,7 +138,7 @@ def test_deleting_a_non_default_rule_still_works(client) -> None:
     gid = _create_group(client)
     rid = _add_rule(client, gid, "/gone/*", "none").json()["id"]
 
-    r = client.delete(f"/api/rules/{rid}", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete(f"/api/rules/{rid}", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     assert not any(row["id"] == rid for row in _rules(client, gid))
 
@@ -153,7 +153,7 @@ def test_reordering_the_default_rule_is_refused(client) -> None:
         r = client.put(
             f"/api/rules/{rid}/order",
             json={"direction": direction},
-            headers=INTERNAL_KEY_HEADERS,
+            headers=API_KEY_HEADERS,
         )
         assert r.status_code == 400, direction
         assert r.json()["detail"] == "cannot move default rule", direction
@@ -168,7 +168,7 @@ def test_swapping_with_the_default_rule_is_refused(client) -> None:
     r = client.put(
         f"/api/rules/{rid}/order",
         json={"direction": "down"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "cannot swap with default rule"
@@ -180,7 +180,7 @@ def test_renaming_the_default_rule_path_is_refused(client) -> None:
     rid = _catch_all(client, gid)["id"]
 
     r = client.put(
-        f"/api/rules/{rid}", json={"path": "/everything/*"}, headers=INTERNAL_KEY_HEADERS
+        f"/api/rules/{rid}", json={"path": "/everything/*"}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "cannot change default rule path"
@@ -192,7 +192,7 @@ def test_the_default_rule_action_stays_editable(client) -> None:
     gid = _create_group(client)
     rid = _catch_all(client, gid)["id"]
 
-    r = client.put(f"/api/rules/{rid}", json={"action": "deny"}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"action": "deny"}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     assert _catch_all(client, gid)["action"] == "deny"
 
@@ -202,7 +202,7 @@ def test_the_default_rule_accepts_its_own_path(client) -> None:
     gid = _create_group(client)
     rid = _catch_all(client, gid)["id"]
 
-    r = client.put(f"/api/rules/{rid}", json={"path": "/*"}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"path": "/*"}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
 
 
@@ -228,7 +228,7 @@ def test_a_new_group_refuses_unnamed_paths_until_its_catch_all_is_flipped(client
     domain = _unique_domain()
     _create_group(client, domain)
 
-    probe = client.post("/api/dry-run", json={"host": domain, "path": "/anything"})
+    probe = client.post("/api/dry-run", json={"host": domain, "path": "/anything"}, headers=API_KEY_HEADERS)
     assert probe.status_code == 200
     assert probe.json()["matched_rule"]["path"] == "/*"
     assert probe.json()["action"] == "access_code"
@@ -239,10 +239,10 @@ def test_deleting_the_group_removes_its_catch_all(client) -> None:
     gid = _create_group(client)
     assert _catch_all(client, gid)["is_default"] is True
 
-    r = client.delete(f"/api/groups/{gid}", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete(f"/api/groups/{gid}", headers=API_KEY_HEADERS)
     assert r.status_code == 200
 
-    rows = client.get(f"/api/groups/{gid}/rules")
+    rows = client.get(f"/api/groups/{gid}/rules", headers=API_KEY_HEADERS)
     assert rows.status_code == 404
 
 
@@ -279,7 +279,7 @@ def test_deactivating_a_rule_succeeds_and_is_reported(client) -> None:
     gid = _create_group(client)
     rid = _add_rule(client, gid, "/off/*", "none").json()["id"]
 
-    r = client.put(f"/api/rules/{rid}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"active": False}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["active"] is False
     assert next(x for x in _rules(client, gid) if x["id"] == rid)["active"] is False
@@ -290,7 +290,7 @@ def test_deactivating_the_catch_all_is_refused(client) -> None:
     gid = _create_group(client)
     rid = _catch_all(client, gid)["id"]
 
-    r = client.put(f"/api/rules/{rid}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"active": False}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
     assert r.json()["detail"] == "the catch-all cannot be deactivated"
     # And it really is still active, not merely reported as such.
@@ -301,7 +301,7 @@ def test_the_catch_all_can_still_be_switched_back_on(client) -> None:
     """`active: true` is not the refused direction, even on the catch-all."""
     gid = _create_group(client)
     rid = _catch_all(client, gid)["id"]
-    r = client.put(f"/api/rules/{rid}", json={"active": True}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"active": True}, headers=API_KEY_HEADERS)
     assert r.status_code == 200
     assert r.json()["active"] is True
 
@@ -312,7 +312,7 @@ def test_every_false_spelling_is_accepted(client, spelling) -> None:
     gid = _create_group(client)
     rid = _add_rule(client, gid, "/spelled/*", "none").json()["id"]
 
-    r = client.put(f"/api/rules/{rid}", json={"active": spelling}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"active": spelling}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["active"] is False
 
@@ -321,9 +321,9 @@ def test_every_false_spelling_is_accepted(client, spelling) -> None:
 def test_every_true_spelling_is_accepted(client, spelling) -> None:
     gid = _create_group(client)
     rid = _add_rule(client, gid, "/spelled/*", "none").json()["id"]
-    client.put(f"/api/rules/{rid}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    client.put(f"/api/rules/{rid}", json={"active": False}, headers=API_KEY_HEADERS)
 
-    r = client.put(f"/api/rules/{rid}", json={"active": spelling}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"active": spelling}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["active"] is True
 
@@ -333,7 +333,7 @@ def test_a_nonsense_active_value_is_refused(client, nonsense) -> None:
     gid = _create_group(client)
     rid = _add_rule(client, gid, "/nonsense/*", "none").json()["id"]
 
-    r = client.put(f"/api/rules/{rid}", json={"active": nonsense}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/rules/{rid}", json={"active": nonsense}, headers=API_KEY_HEADERS)
     assert r.status_code == 400, r.text
     assert r.json()["detail"] == "active must be true or false"
     # Unchanged, rather than silently coerced.
@@ -344,7 +344,7 @@ def test_a_rule_can_be_switched_off_and_on_again(client) -> None:
     gid = _create_group(client)
     rid = _add_rule(client, gid, "/toggle/*", "none").json()["id"]
     for value, expected in ((False, False), (True, True)):
-        r = client.put(f"/api/rules/{rid}", json={"active": value}, headers=INTERNAL_KEY_HEADERS)
+        r = client.put(f"/api/rules/{rid}", json={"active": value}, headers=API_KEY_HEADERS)
         assert r.status_code == 200
         assert r.json()["active"] is expected
 
@@ -360,9 +360,9 @@ def test_dry_run_reports_a_skipped_inactive_rule(client) -> None:
     gid = _create_group(client, domain)
     rid = _add_rule(client, gid, "/off/*", "deny").json()["id"]
     catch_all = _catch_all(client, gid)["id"]
-    client.put(f"/api/rules/{rid}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    client.put(f"/api/rules/{rid}", json={"active": False}, headers=API_KEY_HEADERS)
 
-    r = client.post("/api/dry-run", json={"host": domain, "path": "/off/page"})
+    r = client.post("/api/dry-run", json={"host": domain, "path": "/off/page"}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["matched_rule"]["id"] == catch_all
@@ -374,7 +374,7 @@ def test_dry_run_reports_no_skip_when_the_winner_is_active(client) -> None:
     gid = _create_group(client, domain)
     rid = _add_rule(client, gid, "/on/*", "none").json()["id"]
 
-    body = client.post("/api/dry-run", json={"host": domain, "path": "/on/page"}).json()
+    body = client.post("/api/dry-run", json={"host": domain, "path": "/on/page"}, headers=API_KEY_HEADERS).json()
 
     assert body["matched_rule"]["id"] == rid
     assert body["skipped_inactive"] == []
@@ -385,9 +385,9 @@ def test_dry_run_skips_only_rules_that_matched_the_path(client) -> None:
     domain = _unique_domain()
     gid = _create_group(client, domain)
     rid = _add_rule(client, gid, "/elsewhere/*", "deny").json()["id"]
-    client.put(f"/api/rules/{rid}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    client.put(f"/api/rules/{rid}", json={"active": False}, headers=API_KEY_HEADERS)
 
-    body = client.post("/api/dry-run", json={"host": domain, "path": "/other"}).json()
+    body = client.post("/api/dry-run", json={"host": domain, "path": "/other"}, headers=API_KEY_HEADERS).json()
 
     assert body["skipped_inactive"] == []
 
@@ -399,11 +399,11 @@ def test_an_inactive_rule_is_not_reported_as_a_shadower(client) -> None:
     broad = _add_rule(client, gid, "/a/*", "none").json()["id"]
     below = _add_rule(client, gid, "/a/b/*", "none").json()["id"]
     # Baseline: while it is on, the narrower rule is reported as shadowed.
-    assert any(w.get("id") == below for w in client.get("/api/warnings").json()["rules"])
+    assert any(w.get("id") == below for w in client.get("/api/warnings", headers=API_KEY_HEADERS).json()["rules"])
 
-    client.put(f"/api/rules/{broad}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    client.put(f"/api/rules/{broad}", json={"active": False}, headers=API_KEY_HEADERS)
 
-    warnings = client.get("/api/warnings").json()
+    warnings = client.get("/api/warnings", headers=API_KEY_HEADERS).json()
     assert not [w for w in warnings["rules"] if w.get("id") == below], warnings
 
 
@@ -413,7 +413,7 @@ def test_an_inactive_rule_is_still_reported_as_shadowed(client) -> None:
     gid = _create_group(client, domain)
     _add_rule(client, gid, "/a/*", "none")
     below = _add_rule(client, gid, "/a/b/*", "none").json()["id"]
-    client.put(f"/api/rules/{below}", json={"active": False}, headers=INTERNAL_KEY_HEADERS)
+    client.put(f"/api/rules/{below}", json={"active": False}, headers=API_KEY_HEADERS)
 
-    warnings = client.get("/api/warnings").json()
+    warnings = client.get("/api/warnings", headers=API_KEY_HEADERS).json()
     assert any(w.get("id") == below for w in warnings["rules"]), warnings

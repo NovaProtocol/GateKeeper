@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import secrets
@@ -24,6 +25,15 @@ def mask_code(code: str) -> str:
     if len(code) <= 8:
         return code[:2] + "***" + code[-2:]
     return code[:4] + "***" + code[-4:]
+
+
+def api_key_for_password(password: str) -> str:
+    """Standard base64 of the UTF-8 management password, never decoded.
+
+    This is the value API callers send as X-API-Key (or Authorization: Bearer
+    or the legacy X-Internal-Api-Key). An empty password has no usable key.
+    """
+    return base64.b64encode((password or "").encode("utf-8")).decode("ascii")
 
 
 def host_matches(pattern: str, host: str) -> bool:

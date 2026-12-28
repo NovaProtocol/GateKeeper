@@ -51,7 +51,6 @@ services:
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
       MANAGE_PASSWORD: ${MANAGE_PASSWORD:?MANAGE_PASSWORD is required}
       BACKUP_CODE: ${BACKUP_CODE:-}
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-}
       DEPLOYMENT_TYPE: ${DEPLOYMENT_TYPE:?DEPLOYMENT_TYPE is required}
       API_HTTP_ADDR: "http://api:8002"
     healthcheck:
@@ -82,7 +81,6 @@ services:
       BACKUP_CODE: ${BACKUP_CODE:-}
       DB_DIR: /data
       DATABASE_URL: ${DATABASE_URL:-}
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-}
       DEPLOYMENT_TYPE: ${DEPLOYMENT_TYPE:?DEPLOYMENT_TYPE is required}
     volumes:
       - gatekeeper_data:/data
@@ -109,7 +107,6 @@ services:
     environment:
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
       MANAGE_PASSWORD: ${MANAGE_PASSWORD:?MANAGE_PASSWORD is required}
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-}
       DEPLOYMENT_TYPE: ${DEPLOYMENT_TYPE:?DEPLOYMENT_TYPE is required}
       API_HTTP_ADDR: "http://api:8002"
     healthcheck:

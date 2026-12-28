@@ -18,6 +18,8 @@
 
 `gatekeeper_auth:8001` looks up the `Route` row with the longest matching `path` for the request host, resolves the host's `RuleGroup` and `Rule` through the API cache (`CACHE_TTL=5s` over `net-api`), and then proxies or redirects. Gated apps join the GateKeeper-owned `gatekeeper` network. All database work goes through `api:8002` on `net-data`.
 
+On the manage hosts (`gatekeeper`, `gatekeeper.projectnova.download`, the apex, `localhost`, `127.0.0.1`), `/api/*` is proxied to `gatekeeper_api:8002` before maintenance and rule dispatch, forwarding auth headers, and `/api/authz/forward-auth` stays gateway internal. The API enforces its key on every `/api/*` route and method; `/api` is part of the control-plane reserve so custom pages cannot shadow it.
+
 GateKeeper does not serve documentation from this stack. The docs are built and hosted on GitHub Pages. `tests/test_caddy_routing.py` checks that the Caddyfile has only the health handle and the catch-all proxy.
 
 ## Per-app Caddy (legacy)

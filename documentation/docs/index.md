@@ -9,12 +9,12 @@ GateKeeper is a FastAPI gateway that protects every web app on one apex domain b
 | Service | Container | Port | Purpose | Network |
 |---------|-----------|------|---------|---------|
 | Caddy | `gatekeeper_caddy` | `127.0.0.1:7000` | Wildcard ingress and GateKeeper gate | `default`, `gatekeeper`, `cloudflared-tunnel` |
-| Auth Gateway | `gatekeeper_auth` | `8001` | GateKeeper gate and wildcard proxy | `default`, `net-api`, `gatekeeper` |
-| API | `gatekeeper_api` | `8002` | Database owner and CRUD | `net-api`, `net-data`, `gatekeeper` |
+| Auth Gateway | `gatekeeper_auth` | `8001` | GateKeeper gate, wildcard proxy and public `/api/*` proxy on manage hosts | `default`, `net-api`, `gatekeeper` |
+| API | `gatekeeper_api` | `8002` | Database owner, CRUD and API key auth on every `/api/*` route | `net-api`, `net-data`, `gatekeeper` |
 | Management | `gatekeeper_management` | `8003` | Admin UI (Jinja and CSRF) | `default`, `net-api` |
 | MySQL | `gatekeeper_db` | `3306` | Primary store | `net-data` |
 
-The `shared/` package holds `config.py` (pydantic-settings), `jwt.py` (PyJWT HS256, `iss=gatekeeper`, `aud=projectnova.download`, visitor `exp` from `session_lifetime_hours`, `manage_session` 8 hours), `models.py` (ORM tables), `settings_spec.py` (settings keys, accepted values and fallback direction), `security.py` (PBKDF2, host and path match), `pages.py` (custom-page patterns), `gate.py` (rule dispatch shared by both gate paths), `rule_defaults.py` (catch-all backfill), `backup.py` (signed configuration export), `error_pages.py` (HTML errors), `csp.py` (security headers) and `middleware.py` (request id and cache policy). `shared/db.py` is imported only by the API service.
+The `shared/` package holds `config.py` (pydantic-settings), `jwt.py` (PyJWT HS256, `iss=gatekeeper`, `aud=projectnova.download`, visitor `exp` from `session_lifetime_hours`, `manage_session` 8 hours), `models.py` (ORM tables), `settings_spec.py` (settings keys, accepted values and fallback direction), `security.py` (PBKDF2, API key derivation from `MANAGE_PASSWORD`, host and path match), `pages.py` (custom-page patterns), `gate.py` (rule dispatch shared by both gate paths), `rule_defaults.py` (catch-all backfill), `backup.py` (signed configuration export), `error_pages.py` (HTML errors), `csp.py` (security headers) and `middleware.py` (request id and cache policy). `shared/db.py` is imported only by the API service.
 
 ```mermaid
 graph TB
@@ -29,8 +29,9 @@ graph TB
 ```
 
 ```
-Request -> Caddy -> Auth Gateway /api/authz/forward-auth
- 1. maintenance_mode on -> 503 (manage hosts exempt)
+Request -> Caddy -> Auth Gateway
+ 0. /api/* on a manage host -> gatekeeper_api:8002 (API key auth, before maintenance/gate)
+ 1. /api/authz/forward-auth: maintenance_mode on -> 503 (manage hosts exempt)
  2. valid gatekeeper_token -> 200, then proxy to the matched route
  3. valid ?access_code= -> 302 and Set-Cookie on the apex
  4. valid custom_password -> 200 for that rule

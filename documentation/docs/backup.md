@@ -179,14 +179,16 @@ The first production restore is an operator action.
 
 | Method | Path | Auth | Behaviour |
 |---|---|---|---|
-| `GET` | `/api/backup` | `X-Internal-Api-Key` | The signed file, as an attachment |
-| `POST` | `/api/backup/restore` | `X-Internal-Api-Key` | Body is the file. `?dry_run=1` verifies and validates only. `{ok, sig, reason, problems[], warnings[], counts{}, detached_logs{}}`. `409` on a signature mismatch, `400` on a bad version or a validation problem |
+| `GET` | `/api/backup` | `X-API-Key` | The signed file, as an attachment |
+| `POST` | `/api/backup/restore` | `X-API-Key` | Body is the file. `?dry_run=1` verifies and validates only. `{ok, sig, reason, problems[], warnings[], counts{}, detached_logs{}}`. `409` on a signature mismatch, `400` on a bad version or a validation problem |
 | `GET` | `/manage/backup` | manage session | The page: export card, restore card, current counts, last export time |
 | `GET` | `/manage/backup/download` | manage session | Streams the API file through unchanged |
 | `POST` | `/manage/backup/restore` | manage session + `csrf_token` + `same_origin` | `file` + `confirm=REPLACE` + `stage=preview\|apply` |
 
 `reason` is one of `ok`, `bad-json`, `bad-version`, `missing-sig`, `bad-sig`,
 `bad-config`, `invalid-config`, `apply-failed`.
+
+All `/api/*` routes and methods, including both backup endpoints, require the API key: standard base64 of the UTF-8 `MANAGE_PASSWORD`, sent as `X-API-Key` (or `Authorization: Bearer` or the legacy `X-Internal-Api-Key` with the same value). The key is derived at call time and the plaintext password is never stored in the backup file.
 
 ## Older files
 

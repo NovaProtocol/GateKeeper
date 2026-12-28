@@ -15,9 +15,9 @@ import uuid
 
 import pytest
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 DEFAULT_DOMAIN = "*.*/*"
 
 
@@ -33,14 +33,14 @@ def _create_group(client, name: str | None = None, domain: str | None = None) ->
     r = client.post(
         "/api/groups",
         json={"name": name or _unique_name(), "domain": domain or _unique_domain()},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
 
 def _groups(client) -> list[dict]:
-    r = client.get("/api/groups")
+    r = client.get("/api/groups", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     return r.json()
 
@@ -67,7 +67,7 @@ def _restore_default_group(client):
     client.put(
         f"/api/groups/{default['id']}",
         json={"name": DEFAULT_DOMAIN},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     for g in _groups(client):
         if g["id"] in pre_existing or g["is_default"]:
@@ -76,11 +76,11 @@ def _restore_default_group(client):
             client.put(
                 f"/api/groups/{g['id']}",
                 json={"domain": _unique_domain()},
-                headers=INTERNAL_KEY_HEADERS,
+                headers=API_KEY_HEADERS,
             )
 
 
-def test_group_update_requires_internal_key(client) -> None:
+def test_group_update_requires_api_key(client) -> None:
     gid = _create_group(client)
     r = client.put(f"/api/groups/{gid}", json={"name": _unique_name()})
     assert r.status_code == 401
@@ -94,7 +94,7 @@ def test_group_update_renames_and_changes_domain(client) -> None:
     r = client.put(
         f"/api/groups/{gid}",
         json={"name": new_name, "domain": new_domain},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -114,7 +114,7 @@ def test_group_update_name_only_leaves_domain_alone(client) -> None:
     gid = _create_group(client, domain=domain)
     new_name = _unique_name()
 
-    r = client.put(f"/api/groups/{gid}", json={"name": new_name}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/groups/{gid}", json={"name": new_name}, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     stored = _group(client, gid)
     assert stored["name"] == new_name
@@ -128,7 +128,7 @@ def test_group_update_rejects_empty_domain(client) -> None:
     r = client.put(
         f"/api/groups/{gid}",
         json={"domain": "   "},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "domain required"
@@ -142,7 +142,7 @@ def test_group_update_rejects_invalid_domain(client) -> None:
     r = client.put(
         f"/api/groups/{gid}",
         json={"domain": "not a domain!!"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "invalid domain"
@@ -153,7 +153,7 @@ def test_group_update_rejects_empty_name(client) -> None:
     gid = _create_group(client)
     before = _group(client, gid)
 
-    r = client.put(f"/api/groups/{gid}", json={"name": "  "}, headers=INTERNAL_KEY_HEADERS)
+    r = client.put(f"/api/groups/{gid}", json={"name": "  "}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
     assert r.json()["detail"] == "name required"
     assert _group(client, gid)["name"] == before["name"]
@@ -167,7 +167,7 @@ def test_group_update_rejects_duplicate_name(client) -> None:
     r = client.put(
         f"/api/groups/{second}",
         json={"name": taken},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 409
     assert r.json()["detail"] == "group exists"
@@ -181,7 +181,7 @@ def test_group_update_refuses_default_domain_change(client) -> None:
     r = client.put(
         f"/api/groups/{default['id']}",
         json={"domain": _unique_domain()},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "cannot change default domain"
@@ -196,7 +196,7 @@ def test_group_update_allows_default_rename(client) -> None:
     r = client.put(
         f"/api/groups/{default['id']}",
         json={"name": new_name},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     stored = _default_group(client)
@@ -217,7 +217,7 @@ def test_group_update_accepts_every_live_domain_shape(client) -> None:
         r = client.put(
             f"/api/groups/{gid}",
             json={"domain": domain},
-            headers=INTERNAL_KEY_HEADERS,
+            headers=API_KEY_HEADERS,
         )
         assert r.status_code == 200, f"{domain} -> {r.status_code} {r.text}"
         assert _group(client, gid)["domain"] == domain
@@ -227,7 +227,7 @@ def test_group_update_unknown_id_is_404(client) -> None:
     r = client.put(
         "/api/groups/9999999",
         json={"name": _unique_name()},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 404
 

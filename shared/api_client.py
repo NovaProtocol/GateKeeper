@@ -1,9 +1,9 @@
 """The one outbound HTTP client both services use to reach the API.
 
 Management and the auth gateway had their own copy of the same four helpers: the
-process-wide client, the JSON headers with the internal key, the base URL and the
-code lookup. They were identical, which means a timeout change or a header change
-had to be made twice, and could be made once.
+process-wide client, the JSON headers with the API key, the base URL and the code
+lookup. They were identical, which means a timeout change or a header change had
+to be made twice, and could be made once.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import httpx
 
 from shared.config import get_config
 from shared.models import Code
+from shared.security import api_key_for_password
 
 _client: httpx.AsyncClient | None = None
 
@@ -37,11 +38,16 @@ def base() -> str:
 
 
 def headers() -> dict[str, str]:
-    """JSON plus the internal key, the way the API expects an internal caller."""
-    cfg = get_config()
+    """JSON plus the current API key, derived from MANAGE_PASSWORD at call time.
+
+    The key is standard base64 of the UTF-8 management password. It is not
+    cached, so a changed configuration or a monkeypatched test setting is picked
+    up on the next call. An empty password sends no key and the API refuses it.
+    """
     out: dict[str, str] = {"Content-Type": "application/json"}
-    if cfg.INTERNAL_API_KEY:
-        out["X-Internal-Api-Key"] = cfg.INTERNAL_API_KEY
+    key = api_key_for_password(get_config().MANAGE_PASSWORD)
+    if key:
+        out["X-API-Key"] = key
     return out
 
 

@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import uuid
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 
 BODY = "User-agent: *\nDisallow: /\n"
 
@@ -25,13 +25,13 @@ def _pattern() -> str:
 def _create(client, pattern: str | None = None, **extra) -> dict:
     payload = {"pattern": pattern or _pattern(), "body": BODY}
     payload.update(extra)
-    r = client.post("/api/pages", json=payload, headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/pages", json=payload, headers=API_KEY_HEADERS)
     assert r.status_code == 200, r.text
     return r.json()
 
 
 def _pages(client) -> list[dict]:
-    r = client.get("/api/pages")
+    r = client.get("/api/pages", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     return r.json()
 
@@ -43,10 +43,10 @@ def _pages(client) -> list[dict]:
 
 def test_listing_pages_needs_no_key(client) -> None:
     """The gateway reads this on its own cache refresh; it is not a write."""
-    assert client.get("/api/pages").status_code == 200
+    assert client.get("/api/pages", headers=API_KEY_HEADERS).status_code == 200
 
 
-def test_every_write_needs_the_internal_key(client) -> None:
+def test_every_write_needs_the_api_key(client) -> None:
     pid = _create(client)["id"]
     assert client.post("/api/pages", json={"pattern": _pattern(), "body": ""}).status_code == 401
     assert client.put(f"/api/pages/{pid}", json={"body": "x"}).status_code == 401
@@ -70,7 +70,7 @@ def test_a_page_round_trips_byte_for_byte(client) -> None:
     fetched = next(p for p in _pages(client) if p["id"] == created["id"])
     assert fetched["body"] == BODY
 
-    r = client.delete(f"/api/pages/{created['id']}", headers=INTERNAL_KEY_HEADERS)
+    r = client.delete(f"/api/pages/{created['id']}", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     assert all(p["id"] != created["id"] for p in _pages(client))
 
@@ -89,30 +89,30 @@ def test_an_html_body_is_stored_exactly_as_given(client) -> None:
 
 
 def test_a_pattern_without_a_slash_is_refused(client) -> None:
-    r = client.post("/api/pages", json={"pattern": "robots.txt"}, headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/pages", json={"pattern": "robots.txt"}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
     assert "/" in r.json()["detail"]
 
 
 def test_a_pattern_without_a_host_half_is_refused(client) -> None:
-    r = client.post("/api/pages", json={"pattern": "/robots.txt"}, headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/pages", json={"pattern": "/robots.txt"}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
 
 
 def test_a_pattern_without_a_path_half_is_refused(client) -> None:
-    r = client.post("/api/pages", json={"pattern": "a.test/"}, headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/pages", json={"pattern": "a.test/"}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
 
 
 def test_a_pattern_with_whitespace_is_refused(client) -> None:
     r = client.post(
-        "/api/pages", json={"pattern": "a.test/robot s.txt"}, headers=INTERNAL_KEY_HEADERS
+        "/api/pages", json={"pattern": "a.test/robot s.txt"}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 400
 
 
 def test_a_pattern_with_a_parent_segment_is_refused(client) -> None:
-    r = client.post("/api/pages", json={"pattern": "a.test/../etc"}, headers=INTERNAL_KEY_HEADERS)
+    r = client.post("/api/pages", json={"pattern": "a.test/../etc"}, headers=API_KEY_HEADERS)
     assert r.status_code == 400
 
 
@@ -120,7 +120,7 @@ def test_an_oversize_body_is_refused(client) -> None:
     r = client.post(
         "/api/pages",
         json={"pattern": _pattern(), "body": "x" * (256 * 1024 + 1)},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert "256" in r.json()["detail"]
@@ -137,7 +137,7 @@ def test_a_content_type_with_a_line_break_is_refused(client) -> None:
     r = client.post(
         "/api/pages",
         json={"pattern": _pattern(), "body": "x", "content_type": "text/plain\r\nX-Evil: 1"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert "line break" in r.json()["detail"]
@@ -147,7 +147,7 @@ def test_a_content_type_that_is_not_a_type_is_refused(client) -> None:
     r = client.post(
         "/api/pages",
         json={"pattern": _pattern(), "body": "x", "content_type": "not a type"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
 
@@ -156,7 +156,7 @@ def test_a_duplicate_pattern_is_a_conflict(client) -> None:
     pattern = _pattern()
     _create(client, pattern)
     r = client.post(
-        "/api/pages", json={"pattern": pattern, "body": "other"}, headers=INTERNAL_KEY_HEADERS
+        "/api/pages", json={"pattern": pattern, "body": "other"}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 409
 
@@ -169,7 +169,7 @@ def test_a_duplicate_pattern_is_a_conflict(client) -> None:
 def test_a_put_naming_only_the_body_leaves_the_rest_alone(client) -> None:
     created = _create(client)
     r = client.put(
-        f"/api/pages/{created['id']}", json={"body": "changed"}, headers=INTERNAL_KEY_HEADERS
+        f"/api/pages/{created['id']}", json={"body": "changed"}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 200
     updated = r.json()
@@ -181,7 +181,7 @@ def test_a_put_naming_only_the_body_leaves_the_rest_alone(client) -> None:
 def test_a_put_can_deactivate_a_page(client) -> None:
     created = _create(client)
     r = client.put(
-        f"/api/pages/{created['id']}", json={"active": False}, headers=INTERNAL_KEY_HEADERS
+        f"/api/pages/{created['id']}", json={"active": False}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 200
     assert r.json()["active"] is False
@@ -193,7 +193,7 @@ def test_a_put_renaming_to_a_taken_pattern_is_a_conflict(client) -> None:
     r = client.put(
         f"/api/pages/{second['id']}",
         json={"pattern": first["pattern"]},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 409
 
@@ -201,7 +201,7 @@ def test_a_put_renaming_to_a_taken_pattern_is_a_conflict(client) -> None:
 def test_a_put_on_a_missing_page_is_a_404(client) -> None:
     assert (
         client.put(
-            "/api/pages/999999", json={"body": "x"}, headers=INTERNAL_KEY_HEADERS
+            "/api/pages/999999", json={"body": "x"}, headers=API_KEY_HEADERS
         ).status_code
         == 404
     )
@@ -229,7 +229,7 @@ def test_the_last_page_cannot_move_down(client) -> None:
     """The ends are no-ops, the contract the rule order endpoint already has."""
     last = max(_pages(client), key=lambda p: (p["display_order"], p["id"]))
     r = client.put(
-        f"/api/pages/{last['id']}/order", json={"direction": "down"}, headers=INTERNAL_KEY_HEADERS
+        f"/api/pages/{last['id']}/order", json={"direction": "down"}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 200
     assert r.json() == {"ok": True}
@@ -239,7 +239,7 @@ def test_the_last_page_cannot_move_down(client) -> None:
 def test_an_order_direction_that_is_not_up_or_down_is_refused(client) -> None:
     pid = _create(client)["id"]
     r = client.put(
-        f"/api/pages/{pid}/order", json={"direction": "sideways"}, headers=INTERNAL_KEY_HEADERS
+        f"/api/pages/{pid}/order", json={"direction": "sideways"}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 400
 
@@ -251,7 +251,7 @@ def test_reordering_moves_a_page_one_visible_position(client) -> None:
     assert rows_before.index(target["id"]) < rows_before.index(other["id"])
 
     r = client.put(
-        f"/api/pages/{other['id']}/order", json={"direction": "up"}, headers=INTERNAL_KEY_HEADERS
+        f"/api/pages/{other['id']}/order", json={"direction": "up"}, headers=API_KEY_HEADERS
     )
     assert r.status_code == 200
     rows_after = [p["id"] for p in _pages(client)]

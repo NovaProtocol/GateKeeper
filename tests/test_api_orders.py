@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import uuid
 
-from tests.conftest import TEST_INTERNAL_API_KEY
+from tests.conftest import TEST_API_KEY
 
-INTERNAL_KEY_HEADERS = {"X-Internal-Api-Key": TEST_INTERNAL_API_KEY}
+API_KEY_HEADERS = {"X-API-Key": TEST_API_KEY}
 DEFAULT_DOMAIN = "*.*/*"
 
 
@@ -31,7 +31,7 @@ def _create_group(client, domain: str | None = None) -> int:
     r = client.post(
         "/api/groups",
         json={"name": name, "domain": domain or _unique_domain()},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     return r.json()["id"]
@@ -41,14 +41,14 @@ def _create_rule(client, gid: int, path: str, action: str) -> int:
     r = client.post(
         f"/api/groups/{gid}/rules",
         json={"path": path, "action": action},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
 
 def _rules(client, gid: int) -> list[dict]:
-    r = client.get(f"/api/groups/{gid}/rules")
+    r = client.get(f"/api/groups/{gid}/rules", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     return r.json()
 
@@ -63,19 +63,19 @@ def _catch_all(client, gid: int) -> dict:
 
 
 def _groups(client) -> list[dict]:
-    r = client.get("/api/groups")
+    r = client.get("/api/groups", headers=API_KEY_HEADERS)
     assert r.status_code == 200
     return r.json()
 
 
-def test_rule_order_requires_internal_key(client) -> None:
+def test_rule_order_requires_api_key(client) -> None:
     gid = _create_group(client)
     rid = _create_rule(client, gid, "/a/*", "none")
     r = client.put(f"/api/rules/{rid}/order", json={"direction": "up"})
     assert r.status_code == 401
 
 
-def test_group_order_requires_internal_key(client) -> None:
+def test_group_order_requires_api_key(client) -> None:
     gid = _create_group(client)
     r = client.put(f"/api/groups/{gid}/order", json={"direction": "up"})
     assert r.status_code == 401
@@ -90,7 +90,7 @@ def test_rule_order_swaps_with_neighbour(client) -> None:
     r = client.put(
         f"/api/rules/{second}/order",
         json={"direction": "up"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200
     assert r.json() == {"ok": True}
@@ -106,7 +106,7 @@ def test_rule_order_up_at_top_is_a_noop(client) -> None:
     r = client.put(
         f"/api/rules/{first}/order",
         json={"direction": "up"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200
     assert r.json() == {"ok": True}
@@ -122,7 +122,7 @@ def test_rule_order_down_refuses_to_swap_with_the_catch_all(client) -> None:
     r = client.put(
         f"/api/rules/{last}/order",
         json={"direction": "down"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "cannot swap with default rule"
@@ -138,7 +138,7 @@ def test_rule_order_refuses_to_move_the_catch_all(client) -> None:
         r = client.put(
             f"/api/rules/{catch_all['id']}/order",
             json={"direction": direction},
-            headers=INTERNAL_KEY_HEADERS,
+            headers=API_KEY_HEADERS,
         )
         assert r.status_code == 400, direction
         assert r.json()["detail"] == "cannot move default rule", direction
@@ -151,7 +151,7 @@ def test_rule_order_rejects_bad_direction(client) -> None:
     r = client.put(
         f"/api/rules/{rid}/order",
         json={"direction": "sideways"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "direction must be up|down"
@@ -161,7 +161,7 @@ def test_rule_order_unknown_id_is_404(client) -> None:
     r = client.put(
         "/api/rules/999999/order",
         json={"direction": "up"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 404
 
@@ -175,7 +175,7 @@ def test_group_order_swaps_with_neighbour(client) -> None:
     r = client.put(
         f"/api/groups/{second}/order",
         json={"direction": "up"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 200
     after = [g["id"] for g in _groups(client) if not g["is_default"]]
@@ -188,7 +188,7 @@ def test_group_order_refuses_the_default_group(client) -> None:
     r = client.put(
         f"/api/groups/{default['id']}/order",
         json={"direction": "up"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "cannot reorder default"
@@ -204,7 +204,7 @@ def test_group_order_refuses_to_swap_with_the_default_group(client) -> None:
     r = client.put(
         f"/api/groups/{neighbour['id']}/order",
         json={"direction": "down"},
-        headers=INTERNAL_KEY_HEADERS,
+        headers=API_KEY_HEADERS,
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "cannot swap with default"
@@ -226,13 +226,13 @@ def test_new_rule_fires_immediately_because_the_catch_all_is_last(client) -> Non
     orders = {r["id"]: r["display_order"] for r in _rules(client, gid)}
     assert orders[docs] < orders[catch_all["id"]]
 
-    probe = client.post("/api/dry-run", json={"host": domain, "path": "/documentation/rules/"})
+    probe = client.post("/api/dry-run", json={"host": domain, "path": "/documentation/rules/"}, headers=API_KEY_HEADERS)
     assert probe.status_code == 200
     assert probe.json()["matched_rule"]["id"] == docs
     assert probe.json()["matched_rule"]["path"] == "/documentation/*"
     assert probe.json()["action"] == "access_code"
 
     # Anything the group does not name still falls through to the catch-all.
-    other = client.post("/api/dry-run", json={"host": domain, "path": "/something-else"})
+    other = client.post("/api/dry-run", json={"host": domain, "path": "/something-else"}, headers=API_KEY_HEADERS)
     assert other.status_code == 200
     assert other.json()["matched_rule"]["id"] == catch_all["id"]
