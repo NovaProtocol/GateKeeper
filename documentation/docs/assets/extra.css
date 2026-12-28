@@ -35,12 +35,10 @@
   padding: 0.5rem 1.5rem;
   transition: all 0.2s;
 }
-
 .md-typeset .md-button--primary {
   background: #e94560;
   border-color: #e94560;
 }
-
 .md-typeset .md-button--primary:hover {
   background: #d63851;
   border-color: #d63851;

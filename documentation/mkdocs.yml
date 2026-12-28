@@ -8,14 +8,14 @@ edit_uri: edit/main/documentation/docs/
 
 theme:
   name: material
+  custom_dir: overrides
   palette:
     primary: custom
     accent: custom
+  font: false
+  favicon: assets/favicon.png
   icon:
     repo: fontawesome/brands/github
-  font:
-    text: Segoe UI
-    code: Cascadia Code
   features:
     - navigation.tabs
     - navigation.sections
@@ -58,7 +58,7 @@ plugins:
   - glightbox
 
 extra_javascript:
-  - https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js
+  - assets/mermaid.min.js
 
 nav:
   - Home: index.md
