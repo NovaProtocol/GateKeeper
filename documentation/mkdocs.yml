@@ -13,7 +13,7 @@ theme:
     primary: custom
     accent: custom
   font: false
-  favicon: assets/favicon.png
+  favicon: assets/favicon-gatekeeper.png
   icon:
     repo: fontawesome/brands/github
   features:
