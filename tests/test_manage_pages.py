@@ -553,6 +553,14 @@ def test_the_pages_page_lists_every_stored_page(manage_client, monkeypatch) -> N
     assert 'class="codes-table"' in html
 
 
+def test_the_page_probe_renders_the_dry_run_group_object_as_name(
+    manage_client, monkeypatch
+) -> None:
+    """`/api/dry-run` returns matched_group as an object, not a string."""
+    html = _get(manage_client, "/manage/pages", monkeypatch)
+    assert "_gateText(gate.matched_group" in html
+
+
 def test_the_governing_rule_banner_names_the_group_and_the_verdict(
     manage_client, monkeypatch
 ) -> None:

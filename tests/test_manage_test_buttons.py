@@ -272,6 +272,26 @@ def test_the_verdict_is_passed_back_as_json(manage_client, fake_api: _FakeClient
     assert r.json() == {"ok": True, "latency": "reachable"}
 
 
+def test_an_upstream_probe_failure_keeps_its_error_and_detail(
+    manage_client, monkeypatch
+) -> None:
+    verdict = {
+        "ok": False,
+        "error": "cannot resolve upstream host 'terrabytes29_portfolio' from the GateKeeper container",
+        "detail": "[Errno -2] Name or service not known",
+    }
+    monkeypatch.setattr(
+        management_app,
+        "_get_httpx",
+        lambda: _FakeClient(overrides={ROUTING_TEST: verdict}),
+    )
+
+    r = _routing_test(manage_client)
+
+    assert r.status_code == 200
+    assert r.json() == verdict, "the readable error and raw detail both reach the modal"
+
+
 def test_the_api_status_is_not_turned_into_a_500(
     manage_client, monkeypatch, fake_api: _FakeClient
 ) -> None:
@@ -373,6 +393,13 @@ def test_the_routing_page_calls_both_new_endpoints(manage_client, monkeypatch) -
     assert "/manage/routing/${rid}/test" in html, "the saved-route test is unchanged"
 
 
+def test_the_routing_page_shows_the_raw_probe_detail(manage_client, monkeypatch) -> None:
+    html = _page(manage_client, "/manage/routing", monkeypatch)
+
+    assert "upstream.detail" in html, "the modal keeps the raw error as detail"
+    assert "detail!==why" in html, "identical error and detail are not repeated"
+
+
 def test_the_routing_modal_sends_the_csrf_token_as_a_header(manage_client, monkeypatch) -> None:
     html = _page(manage_client, "/manage/routing", monkeypatch)
 
@@ -396,6 +423,8 @@ def test_the_rules_page_renders_the_shadowing_verdict(manage_client, monkeypatch
     assert "shadowed:" in html, "the warning is rendered, not just counted"
     assert "'/manage/rules/test'" in html
     assert "gate.matched_group" in html and "gate.matched_rule" in html
+    assert "_gateText(gate.matched_group" in html
+    assert "_gateText(gate.matched_rule" in html
 
 
 def test_the_rule_modal_pins_a_host_to_test_against(manage_client, monkeypatch) -> None:
@@ -405,6 +434,14 @@ def test_the_rule_modal_pins_a_host_to_test_against(manage_client, monkeypatch) 
     assert "_ruleHost()" in html
     assert "probe.example.test" in html, "the default group has no host of its own"
     assert "_ruleGroupDomain" in html
+
+
+def test_the_routing_page_renders_the_dry_run_objects_as_names(manage_client, monkeypatch) -> None:
+    """`/api/dry-run` returns matched_group and matched_rule as objects."""
+    html = _page(manage_client, "/manage/routing", monkeypatch)
+
+    assert "_gateText(gate.matched_group" in html
+    assert "_gateText(gate.matched_rule" in html
 
 
 EXTERNAL_HOST = re.compile(r"https?://([a-zA-Z0-9.-]+)")

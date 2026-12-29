@@ -132,7 +132,14 @@ def test_a_hostname_that_does_not_resolve_is_a_200_with_ok_false(client: TestCli
     r = _test(client, route_type="proxy", upstream="no-such-container.invalid", port=8080)
 
     assert r.status_code == 200
-    assert r.json()["ok"] is False
+    body = r.json()
+    assert body["ok"] is False
+    assert "no-such-container.invalid" in body["error"]
+    assert "cannot resolve" in body["error"]
+    assert "gatekeeper network" in body["error"]
+    assert "internal port" in body["error"]
+    assert body["detail"], "the raw resolver error stays available"
+    assert body["detail"] != body["error"]
 
 
 def test_an_unreachable_result_is_not_html(
@@ -308,4 +315,7 @@ def test_the_saved_route_test_still_reports_ok_false_for_a_dead_port(
     r = client.post(f"/api/routes/{rid}/test", headers=API_KEY_HEADERS)
 
     assert r.status_code == 200
-    assert r.json()["ok"] is False
+    body = r.json()
+    assert body["ok"] is False
+    assert body["error"]
+    assert body["detail"]

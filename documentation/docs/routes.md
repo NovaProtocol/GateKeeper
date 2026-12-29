@@ -47,6 +47,8 @@ Validation mirrors `POST /api/routes`: `route_type` must be `proxy` or `redirect
 
 An unreachable upstream is **`200` with `ok: false`**, not a `4xx`: the probe worked and the answer was no. A `4xx` would make the modal show a validation error for a well-formed route and would leave a caller unable to tell a typo from a stopped container.
 
+A DNS failure returns `ok: false` with a readable `error` that names the upstream and says it cannot be resolved from the GateKeeper container, probable cause being that the container is not on the shared `gatekeeper` network; it also points at the container's internal port (for example `80`) rather than the host-published port. The raw resolver message (for example `[Errno -2] Name or service not known`) stays in `detail`, and the route modal appends it in parentheses when it differs from `error`.
+
 The probe opens a TCP connection and closes it. It sends no request and reads no response, so it can answer **"something is listening on that address"** and never **"that is the right application"**. A port held open by the wrong container, a service that has not finished starting, or a healthy process that will still reject the route's paths all report as reachable. Reachability is a necessary condition for a proxy route, not a sufficient one, and the button is a pre-flight check rather than a validation.
 
 Neither endpoint touches the database. `POST /api/routes/{rid}/test` and `POST /api/routes/test` share the same probe functions, so the two cannot drift into disagreeing about the same upstream and port.

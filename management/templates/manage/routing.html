@@ -171,6 +171,11 @@
       return '<span class="test-'+p.state+'">'+(p.label)+'</span>';
     }).join(' ');
   }
+  function _gateText(value,key,fallback){
+    if(!value) return fallback;
+    if(typeof value==='string') return value;
+    return value[key]||value.name||value.path||fallback;
+  }
   async function testDraft(which){
     const f=_draftFields(which);
     _setTestResult(which,[{state:'pending',label:'testing…'}]);
@@ -196,13 +201,15 @@
     if(upstream.ok){
       parts.push({state:'ok',label:'upstream: reachable'});
     }else{
-      const why=upstream.error||upstream.detail||'unreachable';
-      parts.push({state:'bad',label:'upstream: '+String(why).replace(/[<>&]/g,'')});
+      const why=String(upstream.error||upstream.detail||'unreachable').replace(/[<>&]/g,'');
+      const detail=upstream.detail?String(upstream.detail).replace(/[<>&]/g,''):'';
+      const label='upstream: '+why+(detail&&detail!==why?' ('+detail+')':'');
+      parts.push({state:'bad',label:label});
     }
     if(f.domain){
       if(gate.matched_group!==undefined||gate.action){
-        const g=gate.matched_group||'(no group)';
-        const rl=gate.matched_rule||'(no rule)';
+        const g=_gateText(gate.matched_group,'name','(no group)');
+        const rl=_gateText(gate.matched_rule,'path','(no rule)');
         parts.push({state:gate.action==='none'?'ok':'warn',label:'gate: '+(gate.action||'?')+' via '+g+' · '+rl});
         if(Array.isArray(gate.warnings)&&gate.warnings.length){
           parts.push({state:'bad',label:'shadowed: '+gate.warnings.map(function(w){

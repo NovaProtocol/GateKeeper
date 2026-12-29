@@ -198,6 +198,11 @@ document.addEventListener('click', function(ev){
     row.dataset.pageBody, row.dataset.pageCtype, row.dataset.pageSentence,
     row.dataset.pageServed==='True');
 });
+function _gateText(value,key,fallback){
+  if(!value) return fallback;
+  if(typeof value==='string') return value;
+  return value[key]||value.name||value.path||fallback;
+}
 function _setPageResult(which,parts){
   const el=document.getElementById(which+'-test-result');
   if(!el) return;
@@ -230,7 +235,7 @@ async function testPageDraft(which){
   const parts=[];
   if(gate.matched_group!==undefined||gate.action){
     parts.push({state:gate.action==='none'?'ok':'warn',
-      label:'sample '+sample.host+sample.path+' → '+(gate.action||'?')+' via '+(gate.matched_group||'(no group)')});
+      label:'sample '+sample.host+sample.path+' → '+(gate.action||'?')+' via '+_gateText(gate.matched_group,'name','(no group)')});
     if(gate.action!=='none'){
       parts.push({state:'bad',label:'not served: the gate answers this path first'});
     }

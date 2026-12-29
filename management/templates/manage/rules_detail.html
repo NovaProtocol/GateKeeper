@@ -162,6 +162,11 @@ function _setRuleResult(which,parts){
   if(!el) return;
   el.innerHTML=parts.map(function(p){return '<span class="test-'+p.state+'">'+p.label+'</span>';}).join(' ');
 }
+function _gateText(value,key,fallback){
+  if(!value) return fallback;
+  if(typeof value==='string') return value;
+  return value[key]||value.name||value.path||fallback;
+}
 async function testRuleDraft(which){
   const pathInput=document.getElementById(which==='add'?'rule-path':'edit-rule-path');
   const path=pathInput?pathInput.value.trim():'';
@@ -177,7 +182,7 @@ async function testRuleDraft(which){
   const parts=[];
   if(gate.matched_group!==undefined||gate.action){
     parts.push({state:gate.action==='none'?'ok':'warn',
-      label:'gate: '+(gate.action||'?')+' via '+(gate.matched_group||'(no group)')+' · '+(gate.matched_rule||'(no rule)')});
+      label:'gate: '+(gate.action||'?')+' via '+_gateText(gate.matched_group,'name','(no group)')+' · '+_gateText(gate.matched_rule,'path','(no rule)')});
     const w=Array.isArray(gate.warnings)?gate.warnings:[];
     if(w.length){
       parts.push({state:'bad',label:'shadowed: '+w.map(function(x){

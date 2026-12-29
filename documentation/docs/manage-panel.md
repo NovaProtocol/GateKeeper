@@ -63,7 +63,7 @@ Every add and edit modal in Routing, Rules and Pages has a **Test before saving*
 
 The button asks the server, it does not guess. On Routing it does two things at once with the values **as currently typed**, without saving anything:
 
-- **upstream**: relays to `POST /api/routes/test`, which connects to the named host and port and closes. Reported as `upstream: reachable` or `upstream: <reason>`.
+- **upstream**: relays to `POST /api/routes/test`, which connects to the named host and port and closes. Reported as `upstream: reachable` or `upstream: <reason>`, with the raw probe error appended in parentheses when it differs from the readable reason (for example a DNS failure explains the shared `gatekeeper` network and internal port, then shows the resolver message).
 - **gate**: relays the typed host and path to `/manage/rules/test`, which runs `POST /api/dry-run` against the stored rules. Reported as `gate: <action> via <group> · <rule>`, or `shadowed: …` when the response carries a warning.
 
 On Rules the same button asks the gate about the typed path. A group has a domain but a rule does not, so the modal derives a probe host from the group: the group's hostname, or `probe.<suffix>` for a `*.<suffix>` group, or `probe.example.test` for the default `*.*/*` group. That is enough to answer "which rule wins for this path inside this group", which is the question the ordering arrows exist for. A shadowed path is thus visible **before** the rule is saved, instead of only on the dashboard banner afterwards.

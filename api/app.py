@@ -185,8 +185,18 @@ def probe_upstream(upstream: str | None, port: int | None, timeout: float = 2.0)
         sock = socket.create_connection((upstream, probe_port), timeout=timeout)
         sock.close()
         return {"ok": True, "latency": "reachable"}
+    except socket.gaierror as e:
+        return {
+            "ok": False,
+            "error": (
+                f"cannot resolve upstream host '{upstream}' from the GateKeeper container. "
+                "The container is probably not on the shared gatekeeper network. "
+                "Use its internal port (for example 80), not the host-published port."
+            ),
+            "detail": str(e),
+        }
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": str(e), "detail": str(e)}
 
 
 def probe_redirect_target(target: str | None) -> dict[str, Any]:
